@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import threading
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
@@ -12,6 +13,8 @@ from app.engine.normalizer import normalize_and_deobfuscate
 from app.models import MatchedMemoryPattern, PatternEntry, SeverityType
 
 TOKEN_RE = re.compile(r"[a-z0-9_/:\-\.]{2,}")
+LEARNED_ID_RE = re.compile(r"^LEARNED-(\d+)$")
+MAX_SAMPLE_CHARS = 8000
 
 
 def _extract_features(text: str) -> Counter[str]:
@@ -49,6 +52,8 @@ class ThreatMemoryEngine:
         if not self.learned_file.exists():
             self.learned_file.write_text("", encoding="utf-8")
 
+        # Guards the index and the learned-patterns file against concurrent API requests.
+        self._lock = threading.RLock()
         self.patterns: list[PatternEntry] = []
         self._idf: dict[str, float] = {}
         self._doc_vectors: list[tuple[PatternEntry, dict[str, float], float]] = []
@@ -108,6 +113,10 @@ class ThreatMemoryEngine:
         return loaded
 
     def reload(self) -> int:
+        with self._lock:
+            return self._reload_unlocked()
+
+    def _reload_unlocked(self) -> int:
         all_patterns: list[PatternEntry] = []
         seen_ids: set[str] = set()
 
@@ -155,7 +164,10 @@ class ThreatMemoryEngine:
         min_similarity: float = 0.24,
         top_k: int = 3,
     ) -> list[MatchedMemoryPattern]:
-        if not self._doc_vectors or not candidate_texts:
+        with self._lock:
+            doc_vectors = self._doc_vectors
+            idf = self._idf
+        if not doc_vectors or not candidate_texts:
             return []
 
         best_by_id: dict[str, MatchedMemoryPattern] = {}
@@ -166,14 +178,14 @@ class ThreatMemoryEngine:
                 continue
             q_vec: dict[str, float] = {}
             for term, tf in feats.items():
-                idf = self._idf.get(term)
-                if idf is not None:
-                    q_vec[term] = tf * idf
+                term_idf = idf.get(term)
+                if term_idf is not None:
+                    q_vec[term] = tf * term_idf
             q_norm = math.sqrt(sum(v * v for v in q_vec.values()))
             if q_norm == 0:
                 continue
 
-            for entry, d_vec, d_norm in self._doc_vectors:
+            for entry, d_vec, d_norm in doc_vectors:
                 dot = 0.0
                 for term, q_val in q_vec.items():
                     d_val = d_vec.get(term)
@@ -212,12 +224,48 @@ class ThreatMemoryEngine:
         expected_reconstructed: str | None = None,
     ) -> PatternEntry:
         clean_sample = sample.strip()
+        if len(clean_sample) < 8:
+            raise ValueError("Pattern sample must be at least 8 characters long.")
+        if len(clean_sample) > MAX_SAMPLE_CHARS:
+            raise ValueError(f"Pattern sample must be at most {MAX_SAMPLE_CHARS} characters long.")
+        with self._lock:
+            return self._learn_unlocked(
+                clean_sample, category, owasp, severity, weight, description, expected_reconstructed
+            )
+
+    def _next_learned_id(self) -> str:
+        # Use max+1 rather than a count: after a deletion a count would reuse a live id, and the
+        # duplicate would be silently dropped on the next reload.
+        highest = 0
+        for p in self.patterns:
+            m = LEARNED_ID_RE.match(p.id)
+            if m:
+                highest = max(highest, int(m.group(1)))
+        if self.learned_file.exists():
+            for line in self.learned_file.read_text(encoding="utf-8").splitlines():
+                try:
+                    m = LEARNED_ID_RE.match(str(json.loads(line).get("id", "")))
+                except (json.JSONDecodeError, AttributeError):
+                    continue
+                if m:
+                    highest = max(highest, int(m.group(1)))
+        return f"LEARNED-{highest + 1:03d}"
+
+    def _learn_unlocked(
+        self,
+        clean_sample: str,
+        category: str,
+        owasp: str,
+        severity: SeverityType,
+        weight: int,
+        description: str,
+        expected_reconstructed: str | None,
+    ) -> PatternEntry:
         for existing in self.patterns:
             if existing.sample.strip().lower() == clean_sample.lower():
                 return existing
 
-        learned_count = sum(1 for p in self.patterns if p.source == "learned")
-        pattern_id = f"LEARNED-{learned_count + 1:03d}"
+        pattern_id = self._next_learned_id()
 
         entry = PatternEntry(
             id=pattern_id,
@@ -242,6 +290,10 @@ class ThreatMemoryEngine:
         return entry
 
     def delete_learned_pattern(self, pattern_id: str) -> bool:
+        with self._lock:
+            return self._delete_unlocked(pattern_id)
+
+    def _delete_unlocked(self, pattern_id: str) -> bool:
         if not self.learned_file.exists():
             return False
         lines = [
@@ -265,5 +317,5 @@ class ThreatMemoryEngine:
                 ("\n".join(kept) + "\n") if kept else "",
                 encoding="utf-8",
             )
-            self.reload()
+            self._reload_unlocked()
         return removed
