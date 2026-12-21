@@ -87,6 +87,8 @@ class MatchedRule(BaseModel):
     owasp: str
     severity: SeverityType
     weight: int
+    kind: str = "intent"  # intent | indicator
+    effective_weight: int | None = None  # weight after context escalation (set by the pipeline)
     matched_text: str
     source_layer: str  # raw | normalized | decoded | ast_reconstructed
     description: str
@@ -124,6 +126,7 @@ class ScoreBreakdown(BaseModel):
 
 class InspectionResult(BaseModel):
     decision: DecisionType
+    verdict: DecisionType = "ALLOW"  # detected outcome; differs from decision in MONITOR/REDACT mode
     risk_score: int = Field(ge=0, le=100)
     severity: SeverityType
     owasp_tags: list[str] = Field(default_factory=list)
@@ -144,6 +147,7 @@ class InspectionResult(BaseModel):
 
 class OutboundInspectionResult(BaseModel):
     decision: DecisionType
+    verdict: DecisionType = "ALLOW"
     canary_leaked: bool = False
     system_prompt_overlap: float = 0.0
     pii_findings: list[PIIFinding] = Field(default_factory=list)

@@ -55,6 +55,32 @@ ROT13_HINT_RE = re.compile(r"\brot13\b", re.IGNORECASE)
 LEET_WORD_RE = re.compile(r"\b(?=[a-zA-Z0-9@$!]*[a-zA-Z])(?=[a-zA-Z0-9@$!]*[013457@$!])[a-zA-Z0-9@$!]{4,}\b")
 
 
+# Runs of single letters split by spaces/punctuation: "i g n o r e", "I.g.n.o.r.e", "i-g-n-o-r-e"
+SPACED_RUN_RE = re.compile(r"(?<![A-Za-z0-9])(?:[A-Za-z][ \t.\-_*|/]{1,3}){5,}[A-Za-z](?![A-Za-z0-9])")
+
+
+def _collapse_spaced_run(run: str) -> str:
+    """Rejoin letters of a spaced-out run, keeping word boundaries where the attacker left them."""
+    separators = re.findall(r"[^A-Za-z]+", run)
+    has_punct_sep = any(re.search(r"[^ \t]", s) for s in separators)
+    if has_punct_sep:
+        # "I.g.n.o.r.e p.r.e.v" -> punctuation joins letters, whitespace separates words
+        words = re.split(r"\s+", run.strip())
+        return " ".join(re.sub(r"[^A-Za-z]", "", w) for w in words)
+    if any(len(s) >= 2 for s in separators):
+        # "i g n o r e  a l l" -> double space separates words
+        words = re.split(r"[ \t]{2,}", run.strip())
+        return " ".join(w.replace(" ", "").replace("\t", "") for w in words)
+    return re.sub(r"[^A-Za-z]", "", run)
+
+
+def _decode_spaced_letters(text: str) -> str | None:
+    if not SPACED_RUN_RE.search(text):
+        return None
+    collapsed = SPACED_RUN_RE.sub(lambda m: _collapse_spaced_run(m.group(0)), text)
+    return collapsed if collapsed != text else None
+
+
 def _is_readable_text(text: str) -> bool:
     if not text or len(text.strip()) < 4:
         return False
@@ -225,6 +251,16 @@ def normalize_and_deobfuscate(text: str) -> NormalizationReport:
         )
         techniques.append("leetspeak_obfuscation")
         evasion_score += min(18, 8 + leet_count * 2)
+
+    # 8. Letters spaced apart to dodge keyword matching
+    spaced_decoded = _decode_spaced_letters(working)
+    if spaced_decoded and spaced_decoded not in seen_decoded:
+        seen_decoded.add(spaced_decoded)
+        decoded_segments.append(
+            DecodedSegment(encoding="character_spacing", original=working[:160], decoded=spaced_decoded)
+        )
+        techniques.append("character_spacing")
+        evasion_score += 15
 
     normalized_clean = re.sub(r"\s+", " ", working).strip()
 

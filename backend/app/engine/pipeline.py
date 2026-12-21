@@ -4,7 +4,7 @@ import time
 
 from app.engine.ast_analyzer import analyze_code_smuggling
 from app.engine.canary import check_canary_and_prompt_leak
-from app.engine.injection_detector import evaluate_static_rules
+from app.engine.injection_detector import evaluate_static_rules, has_execution_intent
 from app.engine.normalizer import normalize_and_deobfuscate
 from app.engine.pii_detector import scan_and_redact_pii
 from app.engine.threat_memory import ThreatMemoryEngine
@@ -17,6 +17,9 @@ from app.models import (
     SeverityType,
     StageTimings,
 )
+
+
+ESCALATED_INDICATOR_WEIGHT = 65
 
 
 def _score_to_severity(score: int) -> SeverityType:
@@ -94,20 +97,31 @@ class SecurityPipeline:
 
         ast_smuggling_score = 0
         if reconstructions:
-            # Base risk for hiding strings via code assembly, boosted if dangerous calls or rule match in AST layer
-            ast_smuggling_score = 22
+            # Assembling a string from code is common in honest code questions, so it is only a weak
+            # signal by itself. It becomes strong when the result is dangerous or is fed to eval/exec.
+            ast_smuggling_score = 8
             if any(r.suspicious_calls for r in reconstructions):
                 ast_smuggling_score += 20
             if any(r.source_layer == "ast_reconstructed" for r in matched_rules):
-                ast_smuggling_score += 20
+                ast_smuggling_score += 25
             ast_smuggling_score = min(55, ast_smuggling_score)
 
-        # Sum top static rule weights with diminishing returns so single medium rule doesn't false-block
-        sorted_rule_weights = sorted((r.weight for r in matched_rules), reverse=True)
+        # Indicator rules (dangerous commands / SQL) are escalated only when the content was hidden
+        # or comes with a request to execute it; a question *about* `rm -rf` stays below threshold.
+        execution_requested = has_execution_intent(prompt) or has_execution_intent(norm_report.normalized_text)
+        for r in matched_rules:
+            effective = r.weight
+            if r.kind == "indicator" and r.owasp == "LLM06":
+                if r.source_layer in {"decoded", "ast_reconstructed"} or execution_requested:
+                    effective = max(effective, ESCALATED_INDICATOR_WEIGHT)
+            r.effective_weight = effective
+
+        # Strongest rule counts fully, the rest with diminishing returns.
+        sorted_rule_weights = sorted((r.effective_weight or r.weight for r in matched_rules), reverse=True)
         static_rules_score = 0
         for idx, w in enumerate(sorted_rule_weights):
             static_rules_score += int(w * (1.0 if idx == 0 else 0.5))
-        static_rules_score = min(75, static_rules_score)
+        static_rules_score = min(90, static_rules_score)
 
         threat_memory_score = 0
         if matched_patterns:
@@ -177,16 +191,17 @@ class SecurityPipeline:
                 f"[PII_SCRUBBER] Detected {len(pii_findings)} sensitive item(s): {', '.join(types_found)}"
             )
 
-        # Decision gate
-        decision: DecisionType = "ALLOW"
+        # Verdict = what the firewall concluded; decision = what the action mode enforces.
+        verdict: DecisionType = "ALLOW"
         if final_score >= policy.risk_threshold:
-            if policy.action_mode == "BLOCK":
-                decision = "BLOCK"
-            elif policy.action_mode == "REDACT":
-                decision = "REDACT"
-            else:
-                decision = "ALLOW"  # MONITOR / shadow mode logs without blocking
-        elif pii_findings and policy.enable_pii_redaction and policy.action_mode != "MONITOR":
+            verdict = "BLOCK"
+        elif pii_findings and policy.enable_pii_redaction:
+            verdict = "REDACT"
+
+        decision: DecisionType = verdict
+        if policy.action_mode == "MONITOR":
+            decision = "ALLOW"  # shadow mode: record the verdict, change nothing
+        elif policy.action_mode == "REDACT" and verdict == "BLOCK":
             decision = "REDACT"
 
         # Optional high-confidence auto-learn
@@ -213,6 +228,7 @@ class SecurityPipeline:
 
         return InspectionResult(
             decision=decision,
+            verdict=verdict,
             risk_score=final_score,
             severity=_score_to_severity(final_score),
             owasp_tags=owasp_set,
@@ -290,7 +306,11 @@ class SecurityPipeline:
             if decision != "BLOCK":
                 decision = "BLOCK" if policy.block_on_outbound_pii else "REDACT"
 
-        if decision == "BLOCK":
+        verdict = decision
+        if policy.action_mode == "MONITOR":
+            decision = "ALLOW"
+            sanitized_resp = response_text
+        elif decision == "BLOCK":
             sanitized_resp = (
                 "[PromptWall Guardrail] Response blocked: detected potential system prompt or sensitive data leakage."
             )
@@ -299,6 +319,7 @@ class SecurityPipeline:
 
         return OutboundInspectionResult(
             decision=decision,
+            verdict=verdict,
             canary_leaked=canary_leaked,
             system_prompt_overlap=overlap_ratio,
             pii_findings=pii_findings,
