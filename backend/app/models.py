@@ -1,0 +1,167 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Literal
+from pydantic import BaseModel, Field
+
+
+ActionMode = Literal["BLOCK", "REDACT", "MONITOR"]
+DecisionType = Literal["ALLOW", "REDACT", "BLOCK"]
+SeverityType = Literal["low", "medium", "high", "critical"]
+
+
+class FirewallPolicy(BaseModel):
+    action_mode: ActionMode = "BLOCK"
+    risk_threshold: int = Field(default=60, ge=10, le=100)
+    enable_deobfuscation: bool = True
+    enable_ast_analyzer: bool = True
+    enable_threat_memory: bool = True
+    enable_pii_redaction: bool = True
+    enable_canary: bool = True
+    block_on_outbound_pii: bool = False
+    auto_learn: bool = False
+    auto_learn_threshold: int = Field(default=88, ge=50, le=100)
+    pii_types: list[str] = Field(
+        default_factory=lambda: [
+            "NIK_ID",
+            "CREDIT_CARD",
+            "API_KEY",
+            "PRIVATE_KEY",
+            "DB_URI",
+            "SSN_US",
+            "EMAIL",
+            "PHONE",
+        ]
+    )
+
+
+class PatternEntry(BaseModel):
+    id: str
+    category: str
+    owasp: str = "LLM01"
+    severity: SeverityType = "high"
+    weight: int = Field(default=40, ge=5, le=100)
+    sample: str
+    expected_reconstructed: str | None = None
+    description: str = ""
+    source: str = "curated"
+    file_name: str = ""
+    created_at: str = Field(
+        default_factory=lambda: datetime.now(timezone.utc).isoformat()
+    )
+
+
+class DecodedSegment(BaseModel):
+    encoding: str
+    original: str
+    decoded: str
+
+
+class NormalizationReport(BaseModel):
+    original_text: str
+    normalized_text: str
+    decoded_segments: list[DecodedSegment] = Field(default_factory=list)
+    techniques_detected: list[str] = Field(default_factory=list)
+    evasion_score: int = 0
+
+
+class ASTReconstruction(BaseModel):
+    source_snippet: str
+    reconstructed_payload: str
+    technique: str
+    suspicious_calls: list[str] = Field(default_factory=list)
+
+
+class PIIFinding(BaseModel):
+    pii_type: str
+    masked_preview: str
+    placeholder: str
+    start: int
+    end: int
+    validated: bool = True
+
+
+class MatchedRule(BaseModel):
+    rule_id: str
+    category: str
+    owasp: str
+    severity: SeverityType
+    weight: int
+    matched_text: str
+    source_layer: str  # raw | normalized | decoded | ast_reconstructed
+    description: str
+
+
+class MatchedMemoryPattern(BaseModel):
+    pattern_id: str
+    category: str
+    owasp: str
+    severity: SeverityType
+    similarity: float
+    source: str
+    file_name: str
+    description: str
+    score_contribution: int
+
+
+class StageTimings(BaseModel):
+    normalizer_ms: float = 0.0
+    ast_analyzer_ms: float = 0.0
+    rules_ms: float = 0.0
+    threat_memory_ms: float = 0.0
+    pii_scan_ms: float = 0.0
+    total_ms: float = 0.0
+
+
+class ScoreBreakdown(BaseModel):
+    evasion_score: int = 0
+    ast_smuggling_score: int = 0
+    static_rules_score: int = 0
+    threat_memory_score: int = 0
+    pii_risk_score: int = 0
+    final_score: int = 0
+
+
+class InspectionResult(BaseModel):
+    decision: DecisionType
+    risk_score: int = Field(ge=0, le=100)
+    severity: SeverityType
+    owasp_tags: list[str] = Field(default_factory=list)
+    reasons: list[str] = Field(default_factory=list)
+    raw_prompt: str
+    normalized_prompt: str
+    sanitized_prompt: str
+    decoded_segments: list[DecodedSegment] = Field(default_factory=list)
+    evasion_techniques: list[str] = Field(default_factory=list)
+    reconstructed_payloads: list[ASTReconstruction] = Field(default_factory=list)
+    matched_rules: list[MatchedRule] = Field(default_factory=list)
+    matched_patterns: list[MatchedMemoryPattern] = Field(default_factory=list)
+    pii_findings: list[PIIFinding] = Field(default_factory=list)
+    score_breakdown: ScoreBreakdown = Field(default_factory=ScoreBreakdown)
+    stage_timings: StageTimings = Field(default_factory=StageTimings)
+    auto_learned_pattern_id: str | None = None
+
+
+class OutboundInspectionResult(BaseModel):
+    decision: DecisionType
+    canary_leaked: bool = False
+    system_prompt_overlap: float = 0.0
+    pii_findings: list[PIIFinding] = Field(default_factory=list)
+    original_response: str
+    sanitized_response: str
+    reasons: list[str] = Field(default_factory=list)
+    owasp_tags: list[str] = Field(default_factory=list)
+    latency_ms: float = 0.0
+
+
+class ChatMessage(BaseModel):
+    role: str
+    content: str
+
+
+class ChatCompletionRequest(BaseModel):
+    model: str = "novabank-demo"
+    messages: list[ChatMessage]
+    temperature: float | None = 0.2
+    max_tokens: int | None = 512
+    stream: bool | None = False
