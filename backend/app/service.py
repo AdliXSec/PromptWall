@@ -279,6 +279,9 @@ class Firewall:
                 rec["reconstructed_payload"] = _redact(rec["reconstructed_payload"])
             for rule in details.get("matched_rules", []):
                 rule["matched_text"] = _redact(rule["matched_text"])
+            details["rendered_prompt"] = _redact(details.get("rendered_prompt"))
+            if details.get("semantic_match"):
+                details["semantic_match"]["matched_text"] = _redact(details["semantic_match"]["matched_text"])
         else:
             details["normalized_prompt"] = result.normalized_prompt
 
