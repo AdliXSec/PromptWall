@@ -14,15 +14,21 @@ _QUEUE_SIZE = 200
 
 class TelemetryHub:
     def __init__(self) -> None:
-        self._subscribers: set[asyncio.Queue[dict[str, Any]]] = set()
+        # queue -> workspace it belongs to; events only reach their own workspace
+        self._subscribers: dict[asyncio.Queue[dict[str, Any]], str] = {}
 
     @property
     def subscriber_count(self) -> int:
         return len(self._subscribers)
 
-    def publish(self, event: dict[str, Any]) -> None:
+    def subscribers_for(self, tenant_id: str) -> int:
+        return sum(1 for t in self._subscribers.values() if t == tenant_id)
+
+    def publish(self, event: dict[str, Any], tenant_id: str = "default") -> None:
         """Non-blocking: a slow subscriber drops its oldest events instead of slowing requests."""
-        for queue in list(self._subscribers):
+        for queue, owner in list(self._subscribers.items()):
+            if owner != tenant_id:
+                continue
             if queue.full():
                 try:
                     queue.get_nowait()
@@ -33,11 +39,11 @@ class TelemetryHub:
             except asyncio.QueueFull:
                 pass
 
-    async def serve(self, websocket: WebSocket) -> None:
+    async def serve(self, websocket: WebSocket, tenant_id: str = "default") -> None:
         queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=_QUEUE_SIZE)
-        self._subscribers.add(queue)
+        self._subscribers[queue] = tenant_id
         try:
-            await websocket.send_json({"type": "hello", "subscribers": self.subscriber_count})
+            await websocket.send_json({"type": "hello", "subscribers": self.subscribers_for(tenant_id)})
             receiver = asyncio.create_task(self._drain_client(websocket))
             try:
                 while not receiver.done():
@@ -52,7 +58,7 @@ class TelemetryHub:
         except Exception:  # client went away mid-send
             logger.debug("telemetry subscriber disconnected", exc_info=True)
         finally:
-            self._subscribers.discard(queue)
+            self._subscribers.pop(queue, None)
 
     @staticmethod
     async def _drain_client(websocket: WebSocket) -> None:

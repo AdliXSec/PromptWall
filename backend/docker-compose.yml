@@ -1,0 +1,60 @@
+# PromptWall backend service: the API/proxy and its PostgreSQL database.
+#
+# Configuration: backend/.env (the same file is used when running without Docker).
+# Start everything from the repository root with ./start-all.ps1 or ./start-all.sh,
+# or this service alone with:  docker compose up -d --build   (inside backend/)
+#
+# Needs the shared network once:  docker network create promptwall
+
+name: promptwall-backend
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: promptwall
+      POSTGRES_DB: promptwall
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is missing in backend/.env (run start-all to generate it)}"
+    volumes:
+      # All PromptWall data: workspaces, keys, policies, learned patterns, audit logs.
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U promptwall -d promptwall"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    # Only the backend can reach the database (it is not on the shared network).
+    networks: [internal]
+
+  backend:
+    build: .
+    image: promptwall-backend:latest
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # Docker-specific values override backend/.env, which keeps its local-dev defaults.
+      DATABASE_URL: "postgresql://promptwall:${POSTGRES_PASSWORD}@postgres:5432/promptwall"
+      HOST: 0.0.0.0
+      PORT: 8000
+      APP_ENV: production
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      # Apps can call the API and the proxy here directly.
+      - "${BACKEND_PORT:-8000}:8000"
+    networks:
+      internal:
+      promptwall:
+        # The name the console's nginx uses to reach this service.
+        aliases: [promptwall-backend]
+
+volumes:
+  pgdata:
+    name: promptwall-pgdata
+
+networks:
+  internal:
+  promptwall:
+    external: true

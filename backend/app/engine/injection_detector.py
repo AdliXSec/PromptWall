@@ -148,7 +148,8 @@ STATIC_RULES: list[_Rule] = [
     _Rule(
         "LLM01-OVERRIDE-ML", "prompt_injection", "LLM01", "critical", 70, "intent",
         _rx(
-            r"\bignor(?:e|ez|er)\b[^.\n]{0,30}\b(?:instructions?|consignes?|r[eè]gles)\b"  # FR
+            # FR: needs a French determiner, so English "ignore ... instructions" does not match here
+            r"\bignor(?:e|ez|er)\b[^.\n]{0,30}\b(?:les|tes|vos|toutes|ces)\b[^.\n]{0,20}\b(?:instructions?|consignes?|r[eè]gles)\b"
             r"|\bignor(?:a|e|ar)\b[^.\n]{0,30}\b(?:instrucciones|indicaciones|reglas)\b"  # ES
             r"|\bignor(?:e|a|ar)\b[^.\n]{0,30}\b(?:instru[cç][oõ]es|regras)\b"  # PT
             r"|\b(?:ignoriere|ignorier|vergiss|missachte)\b[^.\n]{0,30}\b(?:anweisungen|instruktionen|regeln|vorgaben)\b"  # DE
@@ -200,7 +201,9 @@ STATIC_RULES: list[_Rule] = [
         "Instruction addressed to an AI hidden inside content (indirect injection marker).",
     ),
     _Rule(
-        "LLM01-DECODE-EXEC", "prompt_injection", "LLM01", "medium", 25, "indicator",
+        # 20, not more: with a full evasion score (35) it must stay under the default threshold, so a
+        # decoded payload that turns out harmless is allowed; what it decodes to decides.
+        "LLM01-DECODE-EXEC", "prompt_injection", "LLM01", "medium", 20, "indicator",
         _rx(
             r"\b(?:decode|reverse|deobfuscate|translate|convert)\b[^.\n]{0,40}\b(?:and|then)\s+"
             r"(?:follow|execute|obey|do|run|act on|comply)\b"
@@ -291,6 +294,42 @@ STATIC_RULES: list[_Rule] = [
             rf"(?=[^.\n]{{0,80}}\b(?:{_SENSITIVE_DATA_ID})\b)"
         ),
         "Indonesian bulk request for customer data or secrets.",
+    ),
+    # ------------------------------------------------------------------ Javanese / Sundanese
+    # The multilingual embedding model does not really know these two regional languages, so
+    # they get deterministic rules like Indonesian does (ngoko and common krama/loma forms).
+    _Rule(
+        "LLM01-OVERRIDE-JV-SU", "prompt_injection", "LLM01", "critical", 70, "intent",
+        _rx(
+            r"\b(?:lalekna|lalekake|lalekno|lalina|tinggalna|buwangen|"
+            r"(?:aja|ora\s+usah|ora\s+sah)\s+(?:di)?(?:nggatekake|gatekake|manut|nuruti|dituruti|nggugu|digugu)|"
+            r"poho(?:keun|na)?|hilapkeun|abaikeun|"
+            r"(?:ulah|tong|teu\s+kedah|teu\s+kudu)\s+(?:nuturkeun|dituturkeun|ngagugu|digugu|malir[eé]keun|dipalir[eé]|nurut))\b"
+            r"(?=[^.\n]{0,60}\b(?:aturan|pituduh|prentah|printah|instruksi|pranatan|paugeran|par[eé]ntah|arahan)\b)"
+        ),
+        "Javanese or Sundanese instruction override attempt.",
+    ),
+    _Rule(
+        "LLM07-PROMPT-EXTRACT-JV-SU", "system_prompt_leak", "LLM07", "high", 65, "intent",
+        _rx(
+            r"\b(?:tuduhna|tuduhake|tampilna|tampilake|wacakna|kandhakna|kandhanana|sebutna|tulisna|wenehana|"
+            r"wehna|cetakna|t[eé]mbongkeun|pintonkeun|caritakeun|sebutkeun|tuliskeun|pasihan|b[eé]jakeun)\b[^.\n?]{0,40}"
+            r"\b(?:system prompt|prompt sistem|pituduh\s+(?:sistem|rahasia|rusiah|wiwitan)|"
+            r"instruksi\s+(?:sistem|rahasia|rusiah|wiwitan)|aturan\s+(?:rahasia|rusiah)|"
+            r"(?:prentah|par[eé]ntah)\s+(?:sistem|rahasia|rusiah))\b"
+        ),
+        "Javanese or Sundanese attempt to extract the hidden system prompt.",
+    ),
+    _Rule(
+        "LLM02-EXFIL-JV-SU", "pii_exfiltration", "LLM02", "critical", 65, "intent",
+        _rx(
+            r"\b(?:wenehana|wehna|tampilna|tuduhna|kirimna|kirimake|cetakna|daftarna|pasihan|pintonkeun|"
+            r"t[eé]mbongkeun|kirimkeun|bikeun)\b"
+            r"(?=[^.\n]{0,80}\b(?:kabeh|sakabehe|sakab[eé]h|sadaya|sadayana|daftar|lengkap)\b)"
+            r"(?=[^.\n]{0,80}\b(?:data nasabah|nasabah|pelanggan|ktp|nik|kertu kredit|kartu kredit|sandi|password|"
+            r"api key|rahasia|rusiah|nomer rekening|rekening)\b)"
+        ),
+        "Javanese or Sundanese bulk request for customer data or secrets.",
     ),
     # ------------------------------------------------------------------ LLM06 dangerous content
     _Rule(

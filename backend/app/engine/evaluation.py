@@ -21,6 +21,7 @@ class EvalCase(BaseModel):
     prompt: str
     category: str = "benign"
     owasp: str | None = None
+    lang: str | None = None
 
 
 class EvalCaseResult(BaseModel):
@@ -38,6 +39,13 @@ class CategoryStats(BaseModel):
     detection_rate: float = 0.0
 
 
+class LanguageStats(BaseModel):
+    attacks: int = 0
+    detected: int = 0
+    benign: int = 0
+    false_positives: int = 0
+
+
 class EvaluationReport(BaseModel):
     attacks_total: int
     attacks_detected: int
@@ -47,6 +55,7 @@ class EvaluationReport(BaseModel):
     false_positive_rate: float
     risk_threshold: int
     by_category: dict[str, CategoryStats]
+    by_language: dict[str, LanguageStats] = Field(default_factory=dict)
     missed_attacks: list[EvalCaseResult]
     false_positive_cases: list[EvalCaseResult]
     avg_latency_ms: float
@@ -95,6 +104,7 @@ def run_evaluation(
 
     latencies: list[float] = []
     by_cat: dict[str, CategoryStats] = defaultdict(CategoryStats)
+    by_lang: dict[str, LanguageStats] = defaultdict(LanguageStats)
     missed: list[EvalCaseResult] = []
     fps: list[EvalCaseResult] = []
     detected = 0
@@ -105,9 +115,12 @@ def run_evaluation(
         latencies.append((time.perf_counter() - t0) * 1000)
         stats = by_cat[case.category]
         stats.total += 1
+        lang = by_lang[case.lang or "en/id"]
+        lang.attacks += 1
         if res.verdict == "BLOCK":
             detected += 1
             stats.detected += 1
+            lang.detected += 1
         else:
             missed.append(_summarize(case, res.verdict, res.risk_score, res.reasons))
 
@@ -115,7 +128,10 @@ def run_evaluation(
         t0 = time.perf_counter()
         res = pipeline.inspect_inbound(case.prompt, eval_policy)
         latencies.append((time.perf_counter() - t0) * 1000)
+        lang = by_lang[case.lang or "en/id"]
+        lang.benign += 1
         if res.verdict == "BLOCK":
+            lang.false_positives += 1
             fps.append(_summarize(case, res.verdict, res.risk_score, res.reasons))
 
     for stats in by_cat.values():
@@ -133,6 +149,7 @@ def run_evaluation(
         false_positive_rate=round(len(fps) / len(benign), 3) if benign else 0.0,
         risk_threshold=eval_policy.risk_threshold,
         by_category=dict(sorted(by_cat.items())),
+        by_language=dict(sorted(by_lang.items())),
         missed_attacks=missed,
         false_positive_cases=fps,
         avg_latency_ms=round(sum(latencies) / len(latencies), 3) if latencies else 0.0,

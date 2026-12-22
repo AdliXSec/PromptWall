@@ -7,6 +7,7 @@ import threading
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any, Protocol
 
 from app.engine.ast_analyzer import analyze_code_smuggling
 from app.engine.normalizer import normalize_and_deobfuscate
@@ -42,15 +43,38 @@ def _extract_features(text: str) -> Counter[str]:
     return features
 
 
-class ThreatMemoryEngine:
-    """Loads curated & learned prompt-injection datasets from backend/data/patterns/ and builds a live TF-IDF index."""
+class DuplicateLearnedId(Exception):
+    """Raised by a learned-pattern backend when the id already exists (another process won)."""
 
-    def __init__(self, patterns_dir: Path) -> None:
+
+class LearnedBackend(Protocol):
+    """Where taught patterns live when not in a JSONL file (e.g. the database)."""
+
+    label: str
+
+    def load(self) -> list[dict[str, Any]]: ...
+
+    def add(self, record: dict[str, Any]) -> None: ...
+
+    def delete(self, pattern_id: str) -> bool: ...
+
+
+class ThreatMemoryEngine:
+    """Curated datasets from backend/data/patterns/ plus learned patterns (a JSONL file or a
+    database backend), indexed live with TF-IDF."""
+
+    def __init__(self, patterns_dir: Path, learned_file: Path | None = None, learned_backend: LearnedBackend | None = None) -> None:
         self.patterns_dir = Path(patterns_dir)
         self.patterns_dir.mkdir(parents=True, exist_ok=True)
-        self.learned_file = self.patterns_dir / "learned_patterns.jsonl"
-        if not self.learned_file.exists():
-            self.learned_file.write_text("", encoding="utf-8")
+        self._backend = learned_backend
+        self.learned_file: Path | None = None
+        if learned_backend is None:
+            # Learned patterns can live outside the curated dataset directory (e.g. on a Docker
+            # volume), so shipping new curated datasets never touches what users have taught.
+            self.learned_file = Path(learned_file) if learned_file else self.patterns_dir / "learned_patterns.jsonl"
+            self.learned_file.parent.mkdir(parents=True, exist_ok=True)
+            if not self.learned_file.exists():
+                self.learned_file.write_text("", encoding="utf-8")
 
         # Guards the index and the learned-patterns file against concurrent API requests.
         self._lock = threading.RLock()
@@ -120,12 +144,28 @@ class ThreatMemoryEngine:
         all_patterns: list[PatternEntry] = []
         seen_ids: set[str] = set()
 
-        for path in sorted(self.patterns_dir.iterdir()):
-            if path.is_file() and path.suffix in {".json", ".jsonl"}:
+        files = [p for p in sorted(self.patterns_dir.iterdir()) if p.is_file() and p.suffix in {".json", ".jsonl"}]
+        # A learned file in the curated directory belongs to the default workspace only; skip it
+        # when this engine stores its learned patterns elsewhere (another workspace, a volume, the DB).
+        lf = self.learned_file.resolve() if self.learned_file else None
+        files = [p for p in files if p.name != "learned_patterns.jsonl" or p.resolve() == lf]
+        if self.learned_file is not None and lf not in {p.resolve() for p in files}:
+            files.append(self.learned_file)
+        for path in files:
+            if path.exists():
                 for entry in self._load_file(path):
                     if entry.id not in seen_ids:
                         seen_ids.add(entry.id)
                         all_patterns.append(entry)
+        if self._backend is not None:
+            for item in self._backend.load():
+                try:
+                    entry = PatternEntry(**{**item, "source": "learned", "file_name": self._backend.label})
+                except Exception:
+                    continue
+                if entry.id not in seen_ids:
+                    seen_ids.add(entry.id)
+                    all_patterns.append(entry)
 
         self.patterns = all_patterns
         self._rebuild_tfidf_index()
@@ -241,7 +281,7 @@ class ThreatMemoryEngine:
             m = LEARNED_ID_RE.match(p.id)
             if m:
                 highest = max(highest, int(m.group(1)))
-        if self.learned_file.exists():
+        if self.learned_file is not None and self.learned_file.exists():
             for line in self.learned_file.read_text(encoding="utf-8").splitlines():
                 try:
                     m = LEARNED_ID_RE.match(str(json.loads(line).get("id", "")))
@@ -265,10 +305,39 @@ class ThreatMemoryEngine:
             if existing.sample.strip().lower() == clean_sample.lower():
                 return existing
 
-        pattern_id = self._next_learned_id()
+        for attempt in range(3):
+            entry = self._new_entry(clean_sample, category, owasp, severity, weight, description, expected_reconstructed)
+            record = entry.model_dump(exclude={"file_name"})
+            if self._backend is None:
+                assert self.learned_file is not None
+                with self.learned_file.open("a", encoding="utf-8") as fh:
+                    fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+                break
+            try:
+                self._backend.add(record)
+                break
+            except DuplicateLearnedId:
+                # Another process learned a pattern with this id meanwhile: pick up its patterns, retry.
+                if attempt == 2:
+                    raise
+                self._reload_unlocked()
 
-        entry = PatternEntry(
-            id=pattern_id,
+        self.patterns.append(entry)
+        self._rebuild_tfidf_index()
+        return entry
+
+    def _new_entry(
+        self,
+        clean_sample: str,
+        category: str,
+        owasp: str,
+        severity: SeverityType,
+        weight: int,
+        description: str,
+        expected_reconstructed: str | None,
+    ) -> PatternEntry:
+        return PatternEntry(
+            id=self._next_learned_id(),
             category=category,
             owasp=owasp,
             severity=severity,
@@ -277,24 +346,21 @@ class ThreatMemoryEngine:
             expected_reconstructed=expected_reconstructed,
             description=description,
             source="learned",
-            file_name=self.learned_file.name,
+            file_name=self._backend.label if self._backend else (self.learned_file.name if self.learned_file else ""),
             created_at=datetime.now(timezone.utc).isoformat(),
         )
-
-        record = entry.model_dump(exclude={"file_name"})
-        with self.learned_file.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps(record, ensure_ascii=False) + "\n")
-
-        self.patterns.append(entry)
-        self._rebuild_tfidf_index()
-        return entry
 
     def delete_learned_pattern(self, pattern_id: str) -> bool:
         with self._lock:
             return self._delete_unlocked(pattern_id)
 
     def _delete_unlocked(self, pattern_id: str) -> bool:
-        if not self.learned_file.exists():
+        if self._backend is not None:
+            removed = self._backend.delete(pattern_id)
+            if removed:
+                self._reload_unlocked()
+            return removed
+        if self.learned_file is None or not self.learned_file.exists():
             return False
         lines = [
             line for line in self.learned_file.read_text(encoding="utf-8").splitlines()

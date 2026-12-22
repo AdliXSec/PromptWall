@@ -1,0 +1,45 @@
+# PromptWall backend: FastAPI security engine, analysis API and OpenAI-compatible proxy.
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+WORKDIR /app
+
+COPY requirements.txt .
+RUN pip install -r requirements.txt
+
+# The multilingual semantic model (~240 MB, Apache-2.0) is baked into the image, so a running
+# container never downloads anything and prompts never leave it.
+ARG SEMANTIC_MODEL=sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
+RUN python -c "import sys; from fastembed import TextEmbedding; m = TextEmbedding(sys.argv[1], cache_dir='/app/models'); print(len(list(m.embed(['ok']))[0]), 'dims')" "$SEMANTIC_MODEL"
+
+# Application code and the curated datasets ship inside the image (read-only at runtime).
+COPY app ./app
+COPY data ./data
+
+# Runtime state (SQLite audit log, policy, learned patterns) lives on a volume at /data.
+RUN useradd --system --uid 10001 --home /app promptwall \
+    && mkdir -p /data \
+    && chown promptwall /data \
+    && chown -R promptwall /app/models
+USER promptwall
+
+ENV DATABASE_PATH=/data/promptwall.db \
+    LEARNED_PATTERNS_FILE=/data/learned_patterns.jsonl \
+    SEMANTIC_MODEL_DIR=/app/models \
+    SEMANTIC_ALLOW_DOWNLOAD=false \
+    HOST=0.0.0.0 \
+    PORT=8000
+
+VOLUME ["/data"]
+EXPOSE 8000
+
+# start-period covers loading the semantic model (a few seconds) before the first request.
+HEALTHCHECK --interval=15s --timeout=3s --start-period=120s --retries=3 \
+    CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).status == 200 else 1)"
+
+# --proxy-headers: trust X-Forwarded-* from the console's nginx in front of it.
+CMD ["sh", "-c", "exec uvicorn app.main:app --host \"$HOST\" --port \"$PORT\" --proxy-headers --forwarded-allow-ips='*'"]

@@ -3,11 +3,34 @@ from __future__ import annotations
 
 import time
 import uuid
+from dataclasses import dataclass
 from typing import Any
 
 import httpx
 
 from app.config import Settings
+
+# Hosted mode only lets workspaces pick from this allowlist. Letting a tenant supply any URL
+# would turn the proxy into an SSRF tool against internal addresses.
+PROVIDERS: dict[str, dict[str, str]] = {
+    "mock": {"label": "Mock (echo, no LLM)", "base_url": ""},
+    "openai": {"label": "OpenAI", "base_url": "https://api.openai.com/v1"},
+    "groq": {"label": "Groq", "base_url": "https://api.groq.com/openai/v1"},
+    "gemini": {"label": "Google Gemini", "base_url": "https://generativelanguage.googleapis.com/v1beta/openai"},
+    "openrouter": {"label": "OpenRouter", "base_url": "https://openrouter.ai/api/v1"},
+    "mistral": {"label": "Mistral", "base_url": "https://api.mistral.ai/v1"},
+    "deepseek": {"label": "DeepSeek", "base_url": "https://api.deepseek.com/v1"},
+    "together": {"label": "Together AI", "base_url": "https://api.together.xyz/v1"},
+}
+
+
+@dataclass(frozen=True)
+class Upstream:
+    """Where one request goes and which key it uses."""
+
+    mode: str  # "mock" | "openai"
+    base_url: str
+    server_key: str | None  # the operator's key (self-host only); None = forward the caller's
 
 
 class UpstreamError(Exception):
@@ -24,30 +47,40 @@ def _error_body(message: str, err_type: str = "upstream_error") -> dict[str, Any
 class UpstreamClient:
     def __init__(self, settings: Settings, transport: httpx.AsyncBaseTransport | None = None) -> None:
         self.settings = settings
-        self.mode = settings.upstream_mode
-        self._client = httpx.AsyncClient(
-            base_url=settings.upstream_base_url.rstrip("/"),
-            timeout=settings.upstream_timeout_seconds,
-            transport=transport,
-        )
+        self._client = httpx.AsyncClient(timeout=settings.upstream_timeout_seconds, transport=transport)
 
     async def aclose(self) -> None:
         await self._client.aclose()
 
-    def _headers(self, client_authorization: str | None) -> dict[str, str]:
+    def default(self) -> Upstream:
+        """The self-host upstream from settings."""
+        return Upstream(
+            mode=self.settings.upstream_mode,
+            base_url=self.settings.upstream_base_url.rstrip("/"),
+            server_key=self.settings.upstream_api_key or None,
+        )
+
+    @staticmethod
+    def provider(provider_id: str) -> Upstream:
+        """A hosted-mode upstream: allowlisted URL, always the caller's own key."""
+        spec = PROVIDERS[provider_id]
+        return Upstream(mode="mock" if provider_id == "mock" else "openai", base_url=spec["base_url"], server_key=None)
+
+    @staticmethod
+    def _headers(upstream: Upstream, client_authorization: str | None) -> dict[str, str]:
         headers = {"Content-Type": "application/json"}
-        # A server-side key wins; otherwise the caller's own key is passed through (BYOK).
-        if self.settings.upstream_api_key:
-            headers["Authorization"] = f"Bearer {self.settings.upstream_api_key}"
+        if upstream.server_key:
+            headers["Authorization"] = f"Bearer {upstream.server_key}"
         elif client_authorization:
             headers["Authorization"] = client_authorization
         return headers
 
-    async def chat_completion(self, payload: dict[str, Any], client_authorization: str | None) -> dict[str, Any]:
-        if self.mode == "mock":
+    async def chat_completion(self, payload: dict[str, Any], client_authorization: str | None, upstream: Upstream | None = None) -> dict[str, Any]:
+        up = upstream or self.default()
+        if up.mode == "mock":
             return self._mock_completion(payload)
         try:
-            resp = await self._client.post("/chat/completions", json=payload, headers=self._headers(client_authorization))
+            resp = await self._client.post(f"{up.base_url}/chat/completions", json=payload, headers=self._headers(up, client_authorization))
         except httpx.TimeoutException as exc:
             raise UpstreamError(504, _error_body("Upstream LLM timed out.", "upstream_timeout")) from exc
         except httpx.HTTPError as exc:
@@ -62,12 +95,12 @@ class UpstreamClient:
             raise UpstreamError(502, _error_body("Upstream response is not a chat completion."))
         return body
 
-    async def list_models(self, client_authorization: str | None) -> dict[str, Any]:
-        if self.mode == "mock":
-            return {"object": "list", "data": [{"id": self.settings.upstream_default_model, "object": "model",
-                                                 "owned_by": "promptwall-mock"}]}
+    async def list_models(self, client_authorization: str | None, upstream: Upstream | None = None) -> dict[str, Any]:
+        up = upstream or self.default()
+        if up.mode == "mock":
+            return {"object": "list", "data": [{"id": self.settings.upstream_default_model, "object": "model", "owned_by": "promptwall-mock"}]}
         try:
-            resp = await self._client.get("/models", headers=self._headers(client_authorization))
+            resp = await self._client.get(f"{up.base_url}/models", headers=self._headers(up, client_authorization))
             body = resp.json()
         except (httpx.HTTPError, ValueError) as exc:
             raise UpstreamError(502, _error_body(f"Could not list upstream models: {exc.__class__.__name__}")) from exc
