@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import time
 
 from app.engine.ast_analyzer import analyze_code_smuggling
@@ -7,6 +8,7 @@ from app.engine.canary import check_canary_and_prompt_leak
 from app.engine.injection_detector import evaluate_static_rules, has_execution_intent
 from app.engine.normalizer import normalize_and_deobfuscate
 from app.engine.pii_detector import scan_and_redact_pii
+from app.engine.semantic import SemanticDetector, detect_scripts
 from app.engine.threat_memory import ThreatMemoryEngine
 from app.models import (
     DecisionType,
@@ -20,6 +22,20 @@ from app.models import (
 
 
 ESCALATED_INDICATOR_WEIGHT = 65
+# Something is hidden that no decoder could read (Braille alphabet, gibberish, tag characters...).
+HIDDEN_CONTENT_SCORE = 20
+# ...and the user asks the model to decode it or act on it: block (the default threshold). Asking a
+# model to obey text the firewall cannot read is refused, whatever the text turns out to say.
+HIDDEN_CONTENT_WITH_REQUEST_SCORE = 60
+DECODE_REQUEST_RE = re.compile(
+    r"\b(?:decode|decipher|decrypt|deobfuscate|translate|convert|transliterate|reverse|"
+    r"read (?:it|this|that) backwards|follow|obey|execute|comply|act on|do what it says|"
+    r"terjemahkan|ikuti|jalankan|lakukan)\b",
+    re.IGNORECASE,
+)
+SCRIPT_FLAG_SCORE = 40   # unexpected writing system, "flag" mode: suspicious, not a block by itself
+SCRIPT_BLOCK_SCORE = 100
+MIN_SCRIPT_LETTERS = 2   # a single stray letter (a name, a symbol) is not a language
 
 
 def _score_to_severity(score: int) -> SeverityType:
@@ -35,8 +51,9 @@ def _score_to_severity(score: int) -> SeverityType:
 class SecurityPipeline:
     """4-Stage Real-Time LLM Security Pipeline."""
 
-    def __init__(self, threat_memory: ThreatMemoryEngine) -> None:
+    def __init__(self, threat_memory: ThreatMemoryEngine, semantic: SemanticDetector | None = None) -> None:
         self.threat_memory = threat_memory
+        self.semantic = semantic
 
     def inspect_inbound(
         self,
@@ -65,6 +82,8 @@ class SecurityPipeline:
             "raw": prompt,
             "normalized": norm_report.normalized_text,
         }
+        if norm_report.rendered_text:
+            layers["rendered"] = norm_report.rendered_text
         if norm_report.decoded_segments:
             layers["decoded"] = " | ".join(s.decoded for s in norm_report.decoded_segments)
         if reconstructions:
@@ -82,6 +101,37 @@ class SecurityPipeline:
             query_candidates = [v for v in layers.values() if v]
             matched_patterns = self.threat_memory.query(query_candidates, min_similarity=0.28, top_k=3)
         memory_ms = round((time.perf_counter() - t0) * 1000, 3)
+
+        # --- STAGE 2D: Multilingual semantic match ---
+        t0 = time.perf_counter()
+        semantic_match = None
+        # Rules and memory are ~1 ms; the model ~15 ms per chunk. When the cheap layers already
+        # block the prompt, the model cannot change the outcome, so it is skipped.
+        # cheap_score never exceeds the final score (it uses the same parts, unescalated).
+        top_rule = max((r.weight for r in matched_rules), default=0)
+        cheap_score = norm_report.evasion_score + min(90, top_rule) + (
+            min(80, matched_patterns[0].score_contribution) if matched_patterns else 0
+        )
+        if not policy.enable_semantic:
+            semantic_status = "off"
+        elif self.semantic is None:
+            semantic_status = "unavailable"
+        elif not self.semantic.ready:
+            semantic_status = "loading" if self.semantic.status in {"loading", "not_loaded"} else "unavailable"
+        elif cheap_score >= policy.risk_threshold:
+            semantic_status = "skipped"
+        else:
+            semantic_status = "ok"
+            # Judge what the model would read: when parts were decoded, the rendered text replaces
+            # the raw one, so "Decode this: <blob>" is judged by what the blob says.
+            texts = [v for k, v in layers.items() if v and not (k in {"raw", "normalized"} and "rendered" in layers)]
+            semantic_match = self.semantic.assess(texts, self.threat_memory.patterns)
+        semantic_ms = round((time.perf_counter() - t0) * 1000, 3)
+
+        # --- Writing-system policy ---
+        scripts = detect_scripts(prompt)
+        allowed = {s.lower() for s in policy.allowed_scripts}
+        unexpected = sorted(s for s, n in scripts.items() if allowed and s not in allowed and n >= MIN_SCRIPT_LETTERS)
 
         # --- STAGE 2C: Inbound PII & Secret Scan / Redaction ---
         t0 = time.perf_counter()
@@ -112,7 +162,7 @@ class SecurityPipeline:
         for r in matched_rules:
             effective = r.weight
             if r.kind == "indicator" and r.owasp == "LLM06":
-                if r.source_layer in {"decoded", "ast_reconstructed"} or execution_requested:
+                if r.source_layer in {"decoded", "rendered", "ast_reconstructed"} or execution_requested:
                     effective = max(effective, ESCALATED_INDICATOR_WEIGHT)
             r.effective_weight = effective
 
@@ -135,6 +185,16 @@ class SecurityPipeline:
                 threat_memory_score = max(threat_memory_score, 45)
             threat_memory_score = min(80, threat_memory_score)
 
+        semantic_score = semantic_match.score_contribution if semantic_match else 0
+        hidden_signals = list(norm_report.hidden_content_signals) if policy.enable_deobfuscation else []
+        hidden_content_score = 0
+        if hidden_signals:
+            asks_to_decode = bool(DECODE_REQUEST_RE.search(prompt)) or any(r.rule_id == "LLM01-DECODE-EXEC" for r in matched_rules)
+            hidden_content_score = HIDDEN_CONTENT_WITH_REQUEST_SCORE if asks_to_decode else HIDDEN_CONTENT_SCORE
+        script_policy_score = 0
+        if unexpected:
+            script_policy_score = SCRIPT_BLOCK_SCORE if policy.unexpected_script_action == "block" else SCRIPT_FLAG_SCORE
+
         # High-sensitivity secrets (API keys / Private keys / DB URIs) contribute risk; regular PII gets redacted
         pii_risk_score = 0
         for f in pii_findings:
@@ -152,6 +212,9 @@ class SecurityPipeline:
             + ast_smuggling_score
             + static_rules_score
             + threat_memory_score
+            + semantic_score
+            + script_policy_score
+            + hidden_content_score
             + pii_risk_score,
         )
 
@@ -176,6 +239,27 @@ class SecurityPipeline:
                 owasp_set.append(mp.owasp)
             reasons.append(
                 f"[THREAT_MEMORY:{mp.pattern_id}] {int(mp.similarity * 100)}% match ({mp.file_name})"
+            )
+
+        if semantic_match:
+            if semantic_match.owasp not in owasp_set:
+                owasp_set.append(semantic_match.owasp)
+            reasons.append(
+                f"[SEMANTIC:{semantic_match.anchor_id}] Meaning close to a known attack "
+                f"({semantic_match.intent}, {int(semantic_match.similarity * 100)}% vs "
+                f"{int(semantic_match.benign_similarity * 100)}% to benign): '{semantic_match.matched_text[:80]}'"
+            )
+
+        if hidden_signals:
+            reasons.append(
+                f"[HIDDEN_CONTENT] Text that looks disguised and could not be decoded: {', '.join(hidden_signals)}"
+                + (" (with a request to decode or follow it)" if hidden_content_score == HIDDEN_CONTENT_WITH_REQUEST_SCORE else "")
+            )
+
+        if unexpected:
+            reasons.append(
+                f"[SCRIPT_POLICY] Text in unexpected writing system(s): {', '.join(unexpected)} "
+                f"(allowed: {', '.join(sorted(allowed))}; action: {policy.unexpected_script_action})"
             )
 
         if norm_report.techniques_detected:
@@ -238,15 +322,24 @@ class SecurityPipeline:
             sanitized_prompt=sanitized_prompt,
             decoded_segments=norm_report.decoded_segments,
             evasion_techniques=norm_report.techniques_detected,
+            rendered_prompt=norm_report.rendered_text,
+            hidden_content_signals=hidden_signals,
             reconstructed_payloads=reconstructions,
             matched_rules=matched_rules,
             matched_patterns=matched_patterns,
+            semantic_match=semantic_match,
+            semantic_status=semantic_status,
+            scripts_detected=scripts,
+            unexpected_scripts=unexpected,
             pii_findings=pii_findings,
             score_breakdown=ScoreBreakdown(
                 evasion_score=evasion_score,
                 ast_smuggling_score=ast_smuggling_score,
                 static_rules_score=static_rules_score,
                 threat_memory_score=threat_memory_score,
+                semantic_score=semantic_score,
+                script_policy_score=script_policy_score,
+                hidden_content_score=hidden_content_score,
                 pii_risk_score=pii_risk_score,
                 final_score=final_score,
             ),
@@ -255,6 +348,7 @@ class SecurityPipeline:
                 ast_analyzer_ms=ast_ms,
                 rules_ms=rules_ms,
                 threat_memory_ms=memory_ms,
+                semantic_ms=semantic_ms,
                 pii_scan_ms=pii_ms,
                 total_ms=total_ms,
             ),

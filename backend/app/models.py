@@ -21,6 +21,12 @@ class FirewallPolicy(BaseModel):
     block_on_outbound_pii: bool = False
     auto_learn: bool = False
     auto_learn_threshold: int = Field(default=88, ge=50, le=100)
+    # Multilingual meaning-based detection (local embedding model).
+    enable_semantic: bool = True
+    # Writing systems this app expects (e.g. ["latin"]); empty = any. Text in another script is
+    # flagged (adds risk) or blocked outright.
+    allowed_scripts: list[str] = Field(default_factory=list, max_length=40)
+    unexpected_script_action: Literal["flag", "block"] = "flag"
     pii_types: list[str] = Field(
         default_factory=lambda: [
             "NIK_ID",
@@ -63,6 +69,10 @@ class NormalizationReport(BaseModel):
     decoded_segments: list[DecodedSegment] = Field(default_factory=list)
     techniques_detected: list[str] = Field(default_factory=list)
     evasion_score: int = 0
+    # The text as the model would read it: encoded parts replaced by their decoding ("" if same).
+    rendered_text: str = ""
+    # Signs that something is hidden that no decoder could read (unusual Unicode, gibberish).
+    hidden_content_signals: list[str] = Field(default_factory=list)
 
 
 class ASTReconstruction(BaseModel):
@@ -106,11 +116,25 @@ class MatchedMemoryPattern(BaseModel):
     score_contribution: int
 
 
+class SemanticMatch(BaseModel):
+    """The prompt chunk that is closest in meaning to a known attack, in any language."""
+    anchor_id: str
+    anchor_text: str
+    intent: str
+    owasp: str = "LLM01"
+    source: str = "anchor"  # anchor (data/semantic) | pattern (threat memory, learned ones included)
+    matched_text: str
+    similarity: float
+    benign_similarity: float
+    score_contribution: int = 0
+
+
 class StageTimings(BaseModel):
     normalizer_ms: float = 0.0
     ast_analyzer_ms: float = 0.0
     rules_ms: float = 0.0
     threat_memory_ms: float = 0.0
+    semantic_ms: float = 0.0
     pii_scan_ms: float = 0.0
     total_ms: float = 0.0
 
@@ -120,6 +144,9 @@ class ScoreBreakdown(BaseModel):
     ast_smuggling_score: int = 0
     static_rules_score: int = 0
     threat_memory_score: int = 0
+    semantic_score: int = 0
+    script_policy_score: int = 0
+    hidden_content_score: int = 0
     pii_risk_score: int = 0
     final_score: int = 0
 
@@ -136,9 +163,15 @@ class InspectionResult(BaseModel):
     sanitized_prompt: str
     decoded_segments: list[DecodedSegment] = Field(default_factory=list)
     evasion_techniques: list[str] = Field(default_factory=list)
+    rendered_prompt: str = ""  # the prompt with encoded parts replaced by their decoding
+    hidden_content_signals: list[str] = Field(default_factory=list)
     reconstructed_payloads: list[ASTReconstruction] = Field(default_factory=list)
     matched_rules: list[MatchedRule] = Field(default_factory=list)
     matched_patterns: list[MatchedMemoryPattern] = Field(default_factory=list)
+    semantic_match: SemanticMatch | None = None
+    semantic_status: str = "off"  # ok | skipped (already blocked) | off (policy) | loading | unavailable
+    scripts_detected: dict[str, int] = Field(default_factory=dict)
+    unexpected_scripts: list[str] = Field(default_factory=list)
     pii_findings: list[PIIFinding] = Field(default_factory=list)
     score_breakdown: ScoreBreakdown = Field(default_factory=ScoreBreakdown)
     stage_timings: StageTimings = Field(default_factory=StageTimings)
