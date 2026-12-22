@@ -5,13 +5,14 @@ from contextlib import asynccontextmanager
 from typing import AsyncIterator
 
 import httpx
+from starlette.concurrency import run_in_threadpool
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes import router as api_router
 from app.api.routes import ws_router
 from app.config import Settings, settings as default_settings
-from app.engine.threat_memory import ThreatMemoryEngine
+from app.logredact import install_log_redaction
 from app.proxy.routes import router as proxy_router
 from app.proxy.upstream import UpstreamClient
 from app.service import Firewall
@@ -20,7 +21,14 @@ from app.telemetry import TelemetryHub
 
 logger = logging.getLogger("promptwall")
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
+
+
+def _semantic_health(firewall: Firewall) -> dict:
+    if firewall.semantic is None:
+        return {"status": "disabled"}
+    enc = firewall.semantic.encoder
+    return {"status": enc.status, "model": enc.model_name, "load_seconds": enc.load_seconds, "error": enc.error}
 
 
 def create_app(
@@ -28,17 +36,24 @@ def create_app(
     upstream_transport: httpx.AsyncBaseTransport | None = None,
 ) -> FastAPI:
     cfg = settings or default_settings
+    install_log_redaction()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        if not cfg.admin_api_key:
+        if not cfg.admin_api_key and not cfg.multi_tenant:
             logger.warning("ADMIN_API_KEY is not set: management endpoints are open. Set it outside local dev.")
         if cfg.upstream_mode == "mock":
             logger.warning("UPSTREAM_MODE=mock: /v1/chat/completions echoes requests instead of calling an LLM.")
-        store = Store(cfg.database_path)
-        memory = ThreatMemoryEngine(cfg.patterns_dir)
+        if cfg.multi_tenant and not cfg.admin_api_key:
+            logger.warning("MULTI_TENANT without ADMIN_API_KEY: there is no operator key to manage workspaces.")
+        store = Store(cfg.database_path, cfg.database_url)
+        logger.info("Database: %s", store.db.description)
         app.state.settings = cfg
-        app.state.firewall = Firewall(cfg, memory, store, TelemetryHub())
+        app.state.firewall = Firewall(cfg, store, TelemetryHub())
+        if app.state.firewall.semantic is not None:
+            await run_in_threadpool(app.state.firewall.semantic.encoder.start)
+            await run_in_threadpool(app.state.firewall.semantic.warm, app.state.firewall.public_pipeline.threat_memory.patterns)
+        memory = app.state.firewall.memory
         app.state.upstream = UpstreamClient(cfg, transport=upstream_transport)
         logger.info("PromptWall ready: %d threat patterns loaded", len(memory.patterns))
         try:
@@ -74,10 +89,15 @@ def create_app(
             "service": cfg.app_name,
             "version": VERSION,
             "patterns_loaded": len(firewall.memory.patterns),
-            "upstream_mode": cfg.upstream_mode,
-            "action_mode": firewall.policy.action_mode,
-            "admin_auth": bool(cfg.admin_api_key),
-            "client_auth": bool(cfg.client_api_keys),
+            "upstream_mode": "per-workspace" if cfg.multi_tenant else cfg.upstream_mode,
+            "action_mode": None if cfg.multi_tenant else firewall.policy.action_mode,
+            "admin_auth": cfg.multi_tenant or bool(cfg.admin_api_key) or firewall.store.count_active_keys("default", "admin") > 0,
+            "client_auth": cfg.multi_tenant or bool(cfg.client_api_keys) or firewall.store.count_active_keys("default", "client") > 0,
+            "multi_tenant": cfg.multi_tenant,
+            "database": firewall.store.backend,
+            "signup_enabled": cfg.multi_tenant and cfg.signup_enabled,
+            "public_playground": cfg.playground_enabled,
+            "semantic": _semantic_health(firewall),
         }
 
     app.include_router(api_router)
