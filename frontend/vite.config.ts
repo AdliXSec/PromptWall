@@ -1,18 +1,24 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
+const backend = process.env.PROMPTWALL_BACKEND ?? "http://localhost:8000";
+
 export default defineConfig({
   plugins: [react()],
+  build: {
+    rollupOptions: {
+      output: { manualChunks: { motion: ["motion/react"] } },
+    },
+  },
   server: {
     port: 5173,
     proxy: {
-      "/api": "http://localhost:8000",
-      "/v1": "http://localhost:8000",
-      "/health": "http://localhost:8000",
-      "/ws": {
-        target: "ws://localhost:8000",
-        ws: true,
-      },
+      "/api": backend,
+      "/v1": backend,
+      "/health": backend,
+      "/docs": backend,
+      "/openapi.json": backend,
+      "/ws": { target: backend.replace(/^http/, "ws"), ws: true },
     },
   },
 });

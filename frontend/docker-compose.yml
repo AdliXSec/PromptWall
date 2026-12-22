@@ -1,0 +1,26 @@
+# PromptWall console service: the React console served by nginx, which also forwards
+# /api, /v1, /docs and the /ws telemetry socket to the backend service.
+#
+# Configuration: frontend/.env
+# Start everything from the repository root with ./start-all.ps1 or ./start-all.sh,
+# or this service alone with:  docker compose up -d --build   (inside frontend/)
+#
+# Needs the shared network once:  docker network create promptwall
+
+name: promptwall-frontend
+
+services:
+  console:
+    build: .
+    image: promptwall-console:latest
+    restart: unless-stopped
+    environment:
+      # The backend service's name on the shared network (see backend/docker-compose.yml).
+      PROMPTWALL_BACKEND: "${PROMPTWALL_BACKEND:-http://promptwall-backend:8000}"
+    ports:
+      - "${CONSOLE_PORT:-8088}:80"
+    networks: [promptwall]
+
+networks:
+  promptwall:
+    external: true
