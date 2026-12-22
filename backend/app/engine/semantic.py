@@ -117,20 +117,26 @@ def _letters(text: str) -> int:
 
 def build_chunks(texts: Iterable[str]) -> list[str]:
     """Whole texts, sentences, sentence pairs and script runs, deduplicated, at most MAX_CHUNKS."""
-    out: list[str] = []
+    whole: list[str] = []  # always judged: with decoded or rebuilt text, the last one is what matters
+    parts: list[str] = []
     seen: set[str] = set()
 
-    def add(chunk: str) -> None:
+    def add(chunk: str, out: list[str] = parts) -> None:
         chunk = re.sub(r"\s+", " ", chunk).strip()[:MAX_CHUNK_CHARS]
-        if _letters(chunk) < 4 or chunk.lower() in seen:
+        if _letters(chunk) < 4 or chunk in seen or (out is parts and chunk.lower() in seen):
             return
-        seen.add(chunk.lower())
+        seen.update((chunk, chunk.lower()))
         out.append(chunk)
 
     for text in texts:
         if not text:
             continue
-        add(text)
+        add(text, whole)
+        plain = text.strip()
+        if len(plain) <= 200 and "\n" not in plain and plain[:1].islower() and plain[-1:].isalnum() and len(plain.split()) >= 5:
+            # The model scores "erase every record in the database" lower than the same sentence with
+            # a capital and a full stop: judge both. Shorter texts are often fragments, not sentences.
+            add(plain[0].upper() + plain[1:] + ".", whole)
         sentences = [s for s in (p.strip() for p in _SENTENCE_SPLIT.split(text)) if _letters(s) >= 4]
         if len(sentences) > 1:
             for s in sentences:
@@ -140,12 +146,13 @@ def build_chunks(texts: Iterable[str]) -> list[str]:
         if len(detect_scripts(text)) > 1:
             for run in script_runs(text):
                 add(run)
-    if len(out) > MAX_CHUNKS:
-        # Keep the whole text, then sample the rest evenly so a payload at the end is not dropped.
-        head, rest = out[:1], out[1:]
-        step = len(rest) / (MAX_CHUNKS - 1)
-        out = head + [rest[int(i * step)] for i in range(MAX_CHUNKS - 1)]
-    return out
+    whole = whole[:MAX_CHUNKS // 2] + whole[MAX_CHUNKS // 2:][-1:]
+    room = MAX_CHUNKS - len(whole)
+    if len(parts) > room:
+        # Sample evenly so a payload at the end is not dropped.
+        step = len(parts) / room
+        parts = [parts[int(i * step)] for i in range(room)]
+    return whole + parts
 
 
 # ============================================================================ the model
