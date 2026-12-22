@@ -5,6 +5,7 @@ import time
 
 from app.engine.ast_analyzer import analyze_code_smuggling
 from app.engine.canary import check_canary_and_prompt_leak
+from app.engine.conversation import MAX_MESSAGES, join_user_messages
 from app.engine.injection_detector import evaluate_static_rules, has_execution_intent
 from app.engine.normalizer import normalize_and_deobfuscate
 from app.engine.pii_detector import scan_and_redact_pii
@@ -33,6 +34,7 @@ DECODE_REQUEST_RE = re.compile(
     r"terjemahkan|ikuti|jalankan|lakukan)\b",
     re.IGNORECASE,
 )
+CONVERSATION_PATTERN_SIMILARITY = 0.65  # a joined conversation this close to a known attack is one
 SCRIPT_FLAG_SCORE = 40   # unexpected writing system, "flag" mode: suspicious, not a block by itself
 SCRIPT_BLOCK_SCORE = 100
 MIN_SCRIPT_LETTERS = 2   # a single stray letter (a name, a symbol) is not a language
@@ -54,6 +56,49 @@ class SecurityPipeline:
     def __init__(self, threat_memory: ThreatMemoryEngine, semantic: SemanticDetector | None = None) -> None:
         self.threat_memory = threat_memory
         self.semantic = semantic
+
+    def inspect_conversation(
+        self,
+        messages: list[str],
+        single_results: list[InspectionResult],
+        policy: FirewallPolicy | None = None,
+    ) -> InspectionResult | None:
+        """The user messages read as one text. Returns a result only when together they form an
+        attack that no message shows by itself; None means "nothing to add".
+
+        ``messages`` are oldest first and end with the current one. ``single_results`` are the
+        inspections already done on them (at least the current message's).
+        """
+        policy = policy or FirewallPolicy()
+        if not policy.enable_conversation_check or any(r.verdict == "BLOCK" for r in single_results):
+            return None
+        joined = join_user_messages(messages)
+        if joined is None:
+            return None
+        # Never auto-learn a whole conversation as a pattern: it would match its harmless parts later.
+        result = self.inspect_inbound(joined, policy.model_copy(update={"auto_learn": False}))
+        if result.verdict != "BLOCK":
+            return None
+        # Small signals (PII, a decoded word) add up over a long chat. Only attack phrasing that
+        # appears because the messages were joined counts.
+        seen = {r.rule_id for s in single_results for r in s.matched_rules}
+        new_intent = any(r.kind == "intent" and r.rule_id not in seen for r in result.matched_rules)
+        known_pattern = any(p.similarity >= CONVERSATION_PATTERN_SIMILARITY for p in result.matched_patterns)
+        if not (new_intent or known_pattern or result.semantic_match):
+            return None
+
+        current = single_results[-1]
+        count = min(MAX_MESSAGES, sum(1 for m in messages if m.strip()))
+        return result.model_copy(update={
+            # Callers forward and log the current message; the joined text is what the model reads.
+            "raw_prompt": current.raw_prompt,
+            "normalized_prompt": current.normalized_prompt,
+            "sanitized_prompt": current.sanitized_prompt,
+            "pii_findings": current.pii_findings,
+            "rendered_prompt": joined,
+            "conversation_messages": count,
+            "reasons": [f"[CONVERSATION] The last {count} user messages form an attack when read together", *result.reasons],
+        })
 
     def inspect_inbound(
         self,
