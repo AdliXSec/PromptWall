@@ -1,0 +1,18 @@
+# PromptWall console: static React build served by nginx, which also forwards the API.
+FROM node:22-alpine AS build
+WORKDIR /src
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY . .
+# Empty base URL: the console talks to the API on its own origin through nginx.
+ARG VITE_API_BASE_URL=""
+ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
+RUN npm run build
+
+FROM nginx:1.27-alpine
+COPY nginx.conf /etc/nginx/templates/default.conf.template
+COPY --from=build /src/dist /usr/share/nginx/html
+# Where nginx forwards API traffic; the compose service name by default.
+ENV PROMPTWALL_BACKEND=http://backend:8000
+EXPOSE 80
+HEALTHCHECK --interval=15s --timeout=3s --retries=3 CMD wget -qO- http://127.0.0.1/healthz >/dev/null || exit 1
