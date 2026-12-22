@@ -28,7 +28,24 @@ class Settings(BaseSettings):
     port: int = 8000
 
     patterns_dir: Path = DEFAULT_PATTERNS_DIR
+    # Where taught patterns are stored. Empty = <patterns_dir>/learned_patterns.jsonl.
+    learned_patterns_file: Path | None = None
     eval_dir: Path = DEFAULT_EVAL_DIR
+
+    # --- Multilingual semantic detection --------------------------------------------------
+    # A local multilingual sentence-embedding model (ONNX on CPU, ~240 MB, ~400 MB RAM) that
+    # catches attacks written in any language. Prompts never leave the server.
+    semantic_enabled: bool = True
+    semantic_model: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+    semantic_model_dir: Path = BASE_DIR / "models"
+    semantic_anchors_dir: Path = BASE_DIR / "data" / "semantic"
+    # Download the model on first start when it is not in SEMANTIC_MODEL_DIR (the Docker image
+    # ships it, so production needs no internet access).
+    semantic_allow_download: bool = True
+    semantic_threads: int = 4
+    # PostgreSQL connection URL (postgresql://user:pass@host:5432/db). Empty = SQLite at
+    # DATABASE_PATH, which suits local development and single-machine installs.
+    database_url: str = ""
     database_path: Path = BASE_DIR / "promptwall.db"
 
     # --- Access control -------------------------------------------------------------------
@@ -38,6 +55,21 @@ class Settings(BaseSettings):
     # Keys accepted in `X-PromptWall-Key` for /api/v1/analyze* and the proxy. Empty = no client auth.
     client_api_keys: Annotated[list[str], NoDecode] = []
     cors_origins: Annotated[list[str], NoDecode] = ["http://localhost:5173", "http://127.0.0.1:5173"]
+
+    # --- Hosted (multi-tenant) mode ---------------------------------------------------------
+    # false: one workspace ("default"), keys come from ADMIN_API_KEY / CLIENT_API_KEYS (self-host).
+    # true:  every customer gets an isolated workspace with its own keys, policy, logs and learned
+    #        patterns; ADMIN_API_KEY becomes the platform operator key.
+    multi_tenant: bool = False
+    signup_enabled: bool = True
+    # Public, unauthenticated "try it" endpoint (nothing is logged). Default: on in hosted mode.
+    public_playground: bool | None = None
+    # Per-tenant directory for learned patterns. Empty = <database dir>/tenants
+    tenant_data_dir: Path | None = None
+    rate_limit_per_minute: int = 120  # per workspace, analysis + proxy
+    public_rate_limit_per_minute: int = 20  # per IP, playground
+    signup_rate_limit_per_hour: int = 5  # per IP
+    public_max_prompt_chars: int = 4000
 
     # --- Privacy ----------------------------------------------------------------------------
     # By default only the PII-redacted prompt is stored in audit logs.
@@ -63,9 +95,16 @@ class Settings(BaseSettings):
     def _csv(cls, value: object) -> object:
         return _split_csv(value)
 
-    @field_validator("patterns_dir", "eval_dir", "database_path", mode="after")
+    @field_validator("learned_patterns_file", "tenant_data_dir", "public_playground", mode="before")
     @classmethod
-    def _resolve_relative_to_backend(cls, value: Path) -> Path:
+    def _empty_is_none(cls, value: object) -> object:
+        return None if value in ("", None) else value
+
+    @field_validator("patterns_dir", "eval_dir", "database_path", "learned_patterns_file", "tenant_data_dir", "semantic_model_dir", "semantic_anchors_dir", mode="after")
+    @classmethod
+    def _resolve_relative_to_backend(cls, value: Path | None) -> Path | None:
+        if value is None:
+            return None
         # Relative paths in .env are relative to backend/, not to the process working directory.
         return value if value.is_absolute() else (BASE_DIR / value).resolve()
 
@@ -76,6 +115,15 @@ class Settings(BaseSettings):
         if value not in {"openai", "mock"}:
             raise ValueError("UPSTREAM_MODE must be 'openai' or 'mock'")
         return value
+
+
+    @property
+    def playground_enabled(self) -> bool:
+        return self.multi_tenant if self.public_playground is None else self.public_playground
+
+    @property
+    def tenant_dir(self) -> Path:
+        return self.tenant_data_dir or (self.database_path.parent / "tenants")
 
 
 settings = Settings()
