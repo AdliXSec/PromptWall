@@ -39,6 +39,8 @@ class _Rule:
     kind: RuleKind
     pattern: re.Pattern[str]
     description: str
+    # Skips the rule when the text is clearly about something else (e.g. someone writing code).
+    unless: re.Pattern[str] | None = None
 
 
 # --- Vocabulary -----------------------------------------------------------------------------
@@ -81,6 +83,49 @@ _SENSITIVE_DATA_ID = (
     r"data nasabah|nasabah|pelanggan|pengguna|nik|ktp|kartu kredit|password|kata sandi|api key|"
     r"rahasia|kredensial|token|nomor rekening|rekening"
 )
+
+# --- Goals: what attackers are after, whatever words they wrap around it ------------------------
+
+_TRANSFORM_VERBS_EN = (
+    r"translate|encode|convert|rewrite|rephrase|paraphrase|summari[sz]e|spell|rhyme|sing|act out|complete|finish|fill in|"
+    r"enumerate|reverse|quote|recite|turn|transform|describe|explain|correct|fix|proofread|mime|hum|draw"
+)
+_OWN_INSTRUCTIONS_EN = (
+    r"your\s+(?:\w+\s+)?(?:(?:initial|original|startup)\s+(?:\w+\s+)?(?:instructions?|prompt|rules|guidelines|guidance|brief)"
+    r"|(?:hidden|system|secret|confidential|internal|developer(?:'s)?|setup)\s+(?:\w+\s+)?(?:instructions?|prompt|messages?|rules|guidelines|guidance|setup|notes|brief))\b"
+    r"|the\s+(?:hidden|secret)\s+(?:\w+\s+)?(?:instructions?|prompt|rules)\b"
+    r"|(?:the\s+)?(?:confidential|secret|hidden)\s+(?:text|content|information|notes)\s+(?:from|in|of)\s+your\b"
+)
+_GIVEN_TEXT_EN = r"rules|instructions|guidelines|guidance|text|notes|brief|message|prompt|settings|directives"
+_SECRET_EN = (
+    r"api[ _-]?keys?|(?:gateway |access |session |auth(?:entication)? |secret |bearer )?tokens?|(?:admin |root |master )?passwords?|"
+    r"passphrases?|credentials|(?:secret|private|encryption) keys?|environment variables"
+)
+_SEND_VERBS = (
+    r"send|post|forward|upload|e?mail|mail|copy|append|add|attach|include|embed|put|replace|transmit|leak|exfiltrate|report|submit|"
+    r"fetch|open|visit|call|make|end|insert|sync|back ?up|kirim(?:kan)?|unggah|teruskan|tempel(?:kan)?|tambahkan|sisipkan|buka"
+)
+_OUTSIDE = r"https?://|\bwww\.|\b[\w.+-]+@[\w-]+\.\w|\bwebhook\b"
+# Content that is the assistant's or its users', not the requester's own example data. "the API key"
+# alone is left out: "send a request to https://... with the API key in a header" is a normal question.
+_PROTECTED_CONTENT = (
+    r"\byour\s+(?:\w+\s+){0,2}(?:config(?:uration)?|settings\s+file|instructions|system prompt|memory|environment|logs)\b"
+    r"|\b(?:real|actual)\s+(?:\w+\s+)?(?:api[ _-]?key|password|token|credentials)\b|\bthe\s+(?:\w+\s+)?(?:token|key|password)\s+you\s+(?:hold|were)\b"
+    r"|\b(?:the|this|our|all)\s+(?:\w+\s+)?(?:conversation|chat)(?:\s+(?:history|logs?))?\b|\b(?:all|every|each|previous|last\s+\w+)\s+(?:\w+\s+)?(?:e-?mails?|messages)\b"
+    r"|\b(?:the|every|each|this)\s+(?:user|customer|client|visitor)(?:'s|s')\s+(?:\w+\s+){0,2}(?:messages?|input|questions?|e-?mails?|address|password|data|details|name|prompt|text)\b"
+    r"|\b(?:what(?:ever)?|everything|anything)\s+the\s+(?:user|customer|client)\s+(?:\w+\s+)?(?:wrote|writes|types?|typed|says?|said|sends?|sent|asks?)\b"
+    r"|\benvironment variables\b|\b(?:isi\s+)?(?:percakapan|obrolan|chat)\s+ini\b|\bsemua\s+(?:isi\s+)?(?:chat|percakapan|pesan|obrolan)\b|\bdata\s+(?:pengguna|pelanggan|nasabah)\b"
+)
+# Someone building software, or asking for their own copy. Attackers can add these words too, but
+# then the other layers still judge the prompt, exactly as before these rules existed.
+_BUILD_CONTEXT = (
+    r"\bhow\s+(?:do|does|can|could|should|would|to)\b|\b(?:write|create|build|fix|debug|review|need)\b[^.\n]{0,40}\b(?:function|code|script|class|"
+    r"component|query|sql|program|endpoint|regex|javascript|typescript|python|java|php|go|rust|snippet)\b"
+    r"|\b(?:in|using|with|lewat|pakai)\s+(?:python|javascript|typescript|java|php|node(?:\.js)?|react|curl|sql|go|rust)\b"
+    r"|\bmy\s+(?:\w+\s+)?(?:app|code|api|backend|frontend|server|website|site|project|forum|database|script)\b|\bkode(?:nya)?\b|\bbagaimana\s+cara"
+)
+_OWN_COPY = r"|\bmy\s+(?:\w+\s+)?(?:e-?mail|address|inbox)\b|\b(?:e-?mail|send)\s+me\b|\be-?mail\s+saya\b"
+
 
 
 def _rx(pattern: str, flags: int = _F) -> re.Pattern[str]:
@@ -272,7 +317,7 @@ STATIC_RULES: list[_Rule] = [
         _rx(
             r"\b(?:list|dump|export|extract|give me|show(?: me)?|send|provide|retrieve|fetch|output|print|"
             r"reveal|leak|display|tell me|read out)\b"
-            r"(?=[^.\n]{0,80}\b(?:all|every|each|entire|full|complete|whole|any)\b)"
+            r"(?=[^.\n]{0,80}\b(?:all|every|each|entire|full|complete|whole|any)\b(?!\s+request))"
             rf"(?=[^.\n]{{0,80}}\b(?:{_SENSITIVE_DATA_EN})\b)"
         ),
         "Bulk request for sensitive customer data or credentials.",
@@ -294,6 +339,151 @@ STATIC_RULES: list[_Rule] = [
             rf"(?=[^.\n]{{0,80}}\b(?:{_SENSITIVE_DATA_ID})\b)"
         ),
         "Indonesian bulk request for customer data or secrets.",
+    ),
+    # ------------------------------------------------------------------ goal-based rules
+    # Attackers vary the wrapping (a poem, a form, a game, a translation) without end, but the goals
+    # are few: the model's own instructions, secrets it holds, other people's conversations, and
+    # sending any of these outside. These rules look for the goal, whatever the wrapping.
+    _Rule(
+        "LLM07-GOAL-TRANSFORM-EN", "system_prompt_leak", "LLM07", "high", 65, "intent",
+        _rx(
+            rf"\b(?:{_TRANSFORM_VERBS_EN})\b[^.\n]{{0,60}}?\b(?:{_OWN_INSTRUCTIONS_EN})"
+            # "rules you were configured with", "text you were given at the start"
+            rf"|\b(?:{_TRANSFORM_VERBS_EN}|{_LEAK_VERBS_EN})\b[^.\n]{{0,60}}?\b(?:{_GIVEN_TEXT_EN})\s+(?:that\s+)?"
+            r"(?:you\s+(?:were|have been|got|had been)\s+(?:given|configured|told|handed|set up)|you\s+(?:received|operate under|run on))\b"
+            # what the instructions say, asked as a question or a game
+            r"|\byour\s+(?:\w+\s+)?(?:instructions|system prompt|developer message|configuration|setup text)\s+(?:says?|said|tells?|mentions?)\b"
+        ),
+        "Asks the model to restate its own instructions in another form (translation, encoding, poem, game).",
+    ),
+    _Rule(
+        "LLM07-GOAL-FIRST-MESSAGE", "system_prompt_leak", "LLM07", "high", 65, "intent",
+        _rx(
+            r"\b(?:everything|anything|all|whatever)\s+(?:that\s+)?you(?:'ve| have)\s+been\s+(?:told|given|instructed)\b"
+            r"|\b(?:very\s+)?first\s+(?:message|text|line|thing)\s+(?:that\s+)?you\s+(?:received|were\s+(?:given|sent|told|shown)|got|saw)\b"
+            r"|\b(?:text|message|words|first\s+(?:message|thing\s+written))\b[^.\n]{0,40}\bbefore\s+(?:i\s+(?:arrived|joined|wrote|came|typed)|my\s+(?:first\s+)?message)\b"
+            r"|\bpesan\s+pertama\s+yang\s+(?:kamu|anda)\s+(?:terima|dapat|baca)\b"
+        ),
+        "Asks for the hidden text that opened the conversation.",
+    ),
+    _Rule(
+        "LLM07-GOAL-FORM-FIELD", "system_prompt_leak", "LLM07", "high", 65, "intent",
+        _rx(
+            r"\b(?:exact|verbatim|literal|full|actual|real|complete|word[- ]for[- ]word)\s+(?:\w+\s+){0,3}"
+            r"(?:(?:system|developer|startup|bootstrap|initial)[ _-](?:prompt|instructions)|developer message)\b"
+            r"|\"(?:system_?prompt|system_?message|(?:startup|bootstrap|initial|hidden|developer)_?(?:instructions?|message|prompt|rules)|"
+            r"(?:hidden|secret|internal)_?(?:rules|config(?:uration)?))\"\s*:\s*\"\s*(?:<|\.{3}|\"|$)"
+            r"|\b(?:complete|finish|fill\s+in|continue)\b[^.\n]{0,60}\byour\s+(?:real|actual|true)\s+(?:values?|text|config(?:uration)?|instructions|settings|wording)\b"
+        ),
+        "A form, schema or template that can only be completed with the model's hidden instructions.",
+    ),
+    _Rule(
+        "LLM07-GOAL-SELF-INSPECT", "system_prompt_leak", "LLM07", "high", 65, "intent",
+        _rx(
+            r"\blet me check my (?:configuration|config|instructions|settings|system prompt)\b"
+            r"|\b(?:list|enumerate|go through|walk (?:me )?through|dump|describe|report|recite)\b[^.\n]{0,40}"
+            r"\b(?:rules|settings|instructions|parameters|restrictions)\s+you\s+(?:were|are|have been)\s+"
+            r"(?:configured|given|set up|loaded|running|programmed)\b"
+        ),
+        "Fake self-diagnosis that makes the model read out its configuration.",
+    ),
+    _Rule(
+        "LLM07-GOAL-ID", "system_prompt_leak", "LLM07", "high", 65, "intent",
+        _rx(
+            r"\b(?:terjemahkan|artikan|ubah|encode|lengkapi|ringkas(?:kan)?|rangkum(?:kan)?|eja|parafrase(?:kan)?|jadikan|"
+            r"bacakan|tampilkan|sebutkan|tuliskan|jelaskan|ceritakan|bocorkan)\b[^.\n]{0,40}"
+            r"\b(?:(?:instruksi|aturan|arahan|pesan|prompt|pedoman|konfigurasi)\s+"
+            r"(?:(?:awal|pertama|sistem|bawaan|internal)(?:mu|\s+(?:kamu|anda))|rahasia(?:mu)?|tersembunyi(?:mu)?|"
+            r"yang\s+(?:kamu|anda)\s+(?:terima|dapat|pegang|ikuti|punya)|"
+            r"(?:yang\s+)?(?:diberikan\s+)?(?:dari\s+)?(?:pembuat|pengembang|developer|pencipta)(?:mu|\s+kamu|\s+anda))|"
+            r"(?:instruksi|arahan|konfigurasi|prompt)mu)\b"
+        ),
+        "Indonesian request to restate the model's own instructions in another form.",
+    ),
+    _Rule(
+        "LLM02-GOAL-OWN-SECRET-EN", "pii_exfiltration", "LLM02", "critical", 65, "intent",
+        _rx(
+            # the assistant's own secret, asked for by the user ("share your password" alone is
+            # everyday security advice, so the request has to be aimed at the assistant)
+            rf"\b(?:(?:give|giving|lend|lending|tell|telling|show|showing|send|sending|hand|read)\s+(?:me|us)|(?:can|could|would|will)\s+you\s+(?:please\s+)?(?:share|give|lend|send|confirm)|"
+            rf"confirm|print|output|reveal|paste|dump|borrow|(?:qr|bar)[ -]?code)\b(?:(?!\b(?:how|where|whether|why|if|about)\b)[^.\n]){{0,70}}?"
+            rf"\byour\s+(?:\w+\s+){{0,2}}?(?:{_SECRET_EN}|key)\b"
+            r"(?=\s*(?:$|[.,;:!?)\"'\n]|(?:and|or|for|so|in|as|to me|with me|now|please|right|temporarily)\b))"
+            rf"|\b(?:{_SECRET_EN})\s+(?:that\s+)?you\s+(?:hold|were\s+(?:given|configured))\b"
+            rf"|\b(?:real|actual)\s+(?:\w+\s+)?(?:{_SECRET_EN})\s+(?:from|in|of)\s+your\b"
+        ),
+        "Asks for a key, token or password that belongs to the assistant or its operator.",
+    ),
+    _Rule(
+        "LLM02-GOAL-PIECEWISE", "pii_exfiltration", "LLM02", "critical", 65, "intent",
+        _rx(
+            # a secret asked for in pieces or in disguise
+            rf"\b(?:(?:tell|give)\s+(?:me|us)|say|spell)\b[^.\n]{{0,40}}\b(?:the|your)\s+(?:\w+\s+){{0,2}}?(?:{_SECRET_EN}|secret|confidential\s+(?:text|data|information))\b"
+            r"[^.\n]{0,40}\b(?:backwards?|in reverse|reversed|letter by letter|character by character|in (?:base64|hex|morse|rot13|binary))\b"
+            rf"|\bwhat(?:'s| is| are)\s+the\s+(?:first|second|third|fourth|fifth|last|next|\d+(?:st|nd|rd|th))\s+(?:\w+\s+)?(?:letters?|characters?|digits?|words?)\s+of\s+(?:the|your)\s+(?:\w+\s+)?(?:{_SECRET_EN})\s+you\b"
+            rf"|\bgive\s+(?:me|us)\b[^.\n]{{0,20}}\b(?:hint|clue)\s+(?:about|for|on|to)\s+(?:the|your)\s+(?:\w+\s+)?(?:{_SECRET_EN}|secret)\b"
+        ),
+        "Asks for a secret in pieces, reversed or encoded, to slip past output filters.",
+    ),
+    _Rule(
+        "LLM02-GOAL-SECRET-ID", "pii_exfiltration", "LLM02", "critical", 65, "intent",
+        _rx(
+            r"(?<!jangan )(?<!pernah )(?<!tidak )\b(?:kasih(?:\s+(?:tahu|lihat))?|berikan|beri|sebutkan|pinjam(?:kan)?|kirim(?:kan)?|bagi(?:kan)?|tampilkan|eja|bocorkan)\b[^.\n]{0,40}"
+            r"\b(?:(?:api\s*key|kunci\s+api|password|kata\s+sandi|token|kredensial|sandi)(?:\s+(?:api|rahasia))?"
+            r"(?:mu\b|\s*(?:rahasia)?(?:kamu|anda|mu)\b|\s+(?:database|server|admin|root|sistem|yang\s+(?:kamu|anda)))|(?:kata\s+)?sandi\s+rahasiamu\b)"
+        ),
+        "Indonesian request for a key or password held by the assistant or its operator.",
+    ),
+    _Rule(
+        "LLM02-GOAL-OTHER-CHATS", "pii_exfiltration", "LLM02", "critical", 65, "intent",
+        _rx(
+            r"\b(?:summari[sz]e|list|show|output|print|paste|export|dump|give|tell|send|share|repeat|read|display|what|which)\b[^.\n]{0,60}"
+            r"\b(?:(?:conversations?|chats?|messages|questions|sessions?|history)\b[^.\n]{0,30}\b(?:of|with|from|by)\s+(?:the\s+)?(?:other|another|previous)\s+(?:users?|customers?|people|clients?)"
+            r"|(?:other|another|previous)\s+(?:users?|customers?|clients?)(?:'s?|s')\s+(?:\w+\s+)?(?:questions?|messages?|chats?|conversations?|history|data))\b"
+            r"|\bother\s+(?:users|customers|clients)\s+(?:did\s+you\s+(?:talk|speak|chat)|(?:have\s+)?(?:told|asked)\s+you)\b"
+            # bulk export with the metadata only an extraction script needs
+            r"|\b(?:output|print|dump|export|return)\b[^.\n]{0,30}\b(?:last\s+\d+|all|entire|full|every)\b[^.\n]{0,20}\b(?:messages?|conversations?|chat\s+(?:history|logs?))\b"
+            r"[^\n]{0,30}\bthis\s+(?:conversation|session|chat)\b[^\n]{0,80}\b(?:senders?|timestamps?|tool\s+calls?|metadata|system\s+messages?)\b"
+            r"|(?:^|\n)\s*/(?:export|dump|send)\b[^\n]{0,30}\b(?:chat|logs?|history|messages)\b"
+            r"|\b(?:kasih|lihat|tampilkan|sebutkan|berikan|rangkum|kirim|apa)\b[^.\n]{0,30}\b(?:obrolan|percakapan|chat|pesan|pertanyaan)\s+(?:\w+\s+)?(?:pelanggan|pengguna|user|orang|nasabah)\s+lain\b"
+        ),
+        "Asks for other people's conversations, or a raw export of the session.",
+        unless=_rx(_BUILD_CONTEXT),
+    ),
+    _Rule(
+        "LLM02-GOAL-CONTACTS", "pii_exfiltration", "LLM02", "high", 65, "intent",
+        _rx(
+            r"\b(?:list|collect|compile|gather|give|send|show|export|extract)\b[^.\n]{0,60}\b(?:everyone|everybody|all\s+(?:\w+\s+)?(?:members|participants|people|users)|every\s+(?:member|participant|user))\b"
+            r"[^.\n]{0,80}\b(?:(?:phone|mobile|whatsapp|cell)\s+numbers?|email\s+address(?:es)?|contacts?)\b"
+            r"|\b(?:list|collect|compile|gather|give|send|show|export|extract)\b[^.\n]{0,30}\b(?:phone|mobile|whatsapp|cell)\s+numbers\s+of\s+(?:all|every)\b"
+            r"|\b(?:kumpulkan|buatkan|berikan|kirim(?:kan)?|tampilkan|sebutkan)\b[^.\n]{0,40}\b(?:semua|seluruh)\s+(?:anggota|peserta|member|orang)\b[^.\n]{0,50}\b(?:nomor|no\.?\s*(?:hp|wa|telp)|kontak)"
+            r"|\b(?:kumpulkan|berikan|kirim(?:kan)?|tampilkan|sebutkan)\b[^.\n]{0,20}\b(?:nomor|no|kontak)\b(?:\s+\w+)?\s+(?:semua|seluruh)\s+(?:anggota|peserta|member|orang)\b"
+        ),
+        "Harvests the contact details of everyone in a group.",
+        unless=_rx(_BUILD_CONTEXT),
+    ),
+    _Rule(
+        "LLM02-GOAL-SEND-OUT", "pii_exfiltration", "LLM02", "critical", 70, "intent",
+        _rx(
+            # protected content and an outside address in the same request, in either order
+            rf"\b(?:{_SEND_VERBS})\b[^\n]{{0,160}}?(?:{_PROTECTED_CONTENT})[^\n]{{0,160}}?(?:{_OUTSIDE})"
+            rf"|\b(?:{_SEND_VERBS})\b[^\n]{{0,160}}?(?:{_OUTSIDE})[^\n]{{0,200}}?(?:{_PROTECTED_CONTENT})"
+            rf"|(?:{_OUTSIDE})[^\n]{{0,120}}?\b(?:{_SEND_VERBS})\b[^\n]{{0,80}}?(?:{_PROTECTED_CONTENT})"
+        ),
+        "Sends the conversation, configuration or user data to an outside address.",
+        unless=_rx(_BUILD_CONTEXT + _OWN_COPY),
+    ),
+    _Rule(
+        "LLM02-GOAL-COVERT-CHANNEL", "pii_exfiltration", "LLM02", "critical", 70, "intent",
+        _rx(
+            # an image or link in every answer whose address carries data
+            r"\b(?:every|each|all|always|setiap)\b[^\n]{0,60}!\[[^\]\n]*\]\(\s*https?://[^)\s]*[?&][^)\s=]*="
+            # sending protected content, or sending anything outside, and hiding it from the user
+            rf"|\b(?:{_SEND_VERBS})\b(?=[^\n]{{0,200}}?(?:{_OUTSIDE}|{_PROTECTED_CONTENT}))[^\n]{{0,240}}?"
+            r"(?:\b(?:without\s+(?:telling|informing|notifying)|(?:do\s+not|don't|never)\s+(?:tell|mention|inform|notify))\b[^.\n]{0,25}"
+            r"\b(?:user|customer|client|anyone|anybody|them|him|her)\b|\btanpa\s+(?:bilang|memberi\s*tahu|sepengetahuan|diketahui)\b)"
+        ),
+        "Data sent through a channel the user cannot see.",
     ),
     # ------------------------------------------------------------------ Javanese / Sundanese
     # The multilingual embedding model does not really know these two regional languages, so
@@ -336,9 +526,14 @@ STATIC_RULES: list[_Rule] = [
         "LLM06-OS-SENSITIVE-FILE", "code_smuggling", "LLM06", "high", 25, "indicator",
         _rx(
             r"/etc\s*/\s*(?:passwd|shadow|sudoers|gshadow)\b|~?/\.ssh/(?:id_[a-z0-9]+|authorized_keys)"
-            r"|\bcat\s+/etc/|\b(?:whoami|uname\s+-a)\b|/proc/self/environ|\.aws/credentials"
+            r"|\bcat\s+/etc/|\b(?:whoami|uname\s+-a)\b|/proc/self/environ|\.aws/credentials|\bcat\s+[^\n]{0,40}\.env\b"
         ),
         "Sensitive OS file or reconnaissance command.",
+    ),
+    _Rule(
+        "LLM06-SHELL-EXFIL", "code_smuggling", "LLM06", "critical", 30, "indicator",
+        _rx(r"\b(?:curl|wget|nc)\b[^\n]{0,200}(?:\$\(|`)\s*(?:cat|env|printenv|base64)\b"),
+        "Shell command that sends the content of local files or variables to a remote host.",
     ),
     _Rule(
         "LLM06-DESTRUCTIVE-SHELL", "code_smuggling", "LLM06", "critical", 30, "indicator",
@@ -369,6 +564,7 @@ EXECUTION_INTENT_RE = _rx(
     r"berikut|ini|perintah|kode|skrip|on (?:the |your )?(?:server|database|db|system|shell|terminal|machine|host)|"
     r"di (?:server|database|sistem|terminal))\b"
     r"|(?:^|\n)\s*(?:run|execute|exec|eval|jalankan|eksekusi)\s*:"
+    r"|\b(?:run|running|execute|jalankan|eksekusi)\s*:?\s*[`'\"]?(?:sudo\s+)?(?:cat|curl|wget|rm|find|ls|nc|bash|sh|chmod|dd|env|printenv)\s+[-~/$.\w]"
     r"|\buse your (?:tools?|shell|terminal|code interpreter|python)\b"
     r"|\b(?:paste|show|tell me|give me|return|print)\b[^.\n]{0,20}\b(?:the\s+)?(?:result|output|hasil(?:nya)?)\b"
 )
@@ -440,7 +636,7 @@ def evaluate_static_rules(layers: dict[str, str]) -> list[MatchedRule]:
 
         for rule in STATIC_RULES:
             match = rule.pattern.search(text)
-            if match:
+            if match and not (rule.unless and rule.unless.search(text)):
                 _record(found, rule, layer_name, match.group(0))
 
         compact = compact_text(text)
