@@ -16,6 +16,7 @@ export interface FirewallPolicy {
   auto_learn: boolean;
   auto_learn_threshold: number;
   enable_semantic: boolean;
+  enable_conversation_check: boolean;
   allowed_scripts: string[];
   unexpected_script_action: "flag" | "block";
   pii_types: string[];
@@ -129,6 +130,7 @@ export interface InspectionResult {
   score_breakdown: ScoreBreakdown;
   stage_timings: StageTimings;
   auto_learned_pattern_id: string | null;
+  conversation_messages: number;
   log_id: number | null;
 }
 
