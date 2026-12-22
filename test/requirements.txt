@@ -1,0 +1,3 @@
+# What a customer's app needs to talk to PromptWall (nothing PromptWall-specific).
+requests>=2.31
+openai>=1.40

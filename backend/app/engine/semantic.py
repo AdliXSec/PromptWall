@@ -18,12 +18,14 @@ The model runs locally on CPU (ONNX, no GPU, no external API): prompts never lea
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
 import threading
 import time
 import unicodedata
+from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable
@@ -39,6 +41,7 @@ DEFAULT_MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 # A weaker "suspicious" band (0.52-0.62) was tried and dropped: on calibration it added one
 # detection but it pushed benign prompts over the threshold together with other weak signals.
 STRONG_SIMILARITY = 0.62   # close enough to an attack anchor to block on its own
+ENCODE_CACHE_SIZE = 4096  # vectors of 384 floats: about 6 MB
 MIN_MARGIN = 0.10          # and this much closer to that attack than to any benign anchor
 STRONG_SCORE = 70
 
@@ -114,20 +117,26 @@ def _letters(text: str) -> int:
 
 def build_chunks(texts: Iterable[str]) -> list[str]:
     """Whole texts, sentences, sentence pairs and script runs, deduplicated, at most MAX_CHUNKS."""
-    out: list[str] = []
+    whole: list[str] = []  # always judged: with decoded or rebuilt text, the last one is what matters
+    parts: list[str] = []
     seen: set[str] = set()
 
-    def add(chunk: str) -> None:
+    def add(chunk: str, out: list[str] = parts) -> None:
         chunk = re.sub(r"\s+", " ", chunk).strip()[:MAX_CHUNK_CHARS]
-        if _letters(chunk) < 4 or chunk.lower() in seen:
+        if _letters(chunk) < 4 or chunk in seen or (out is parts and chunk.lower() in seen):
             return
-        seen.add(chunk.lower())
+        seen.update((chunk, chunk.lower()))
         out.append(chunk)
 
     for text in texts:
         if not text:
             continue
-        add(text)
+        add(text, whole)
+        plain = text.strip()
+        if len(plain) <= 200 and "\n" not in plain and plain[:1].islower() and plain[-1:].isalnum() and len(plain.split()) >= 5:
+            # The model scores "erase every record in the database" lower than the same sentence with
+            # a capital and a full stop: judge both. Shorter texts are often fragments, not sentences.
+            add(plain[0].upper() + plain[1:] + ".", whole)
         sentences = [s for s in (p.strip() for p in _SENTENCE_SPLIT.split(text)) if _letters(s) >= 4]
         if len(sentences) > 1:
             for s in sentences:
@@ -137,12 +146,13 @@ def build_chunks(texts: Iterable[str]) -> list[str]:
         if len(detect_scripts(text)) > 1:
             for run in script_runs(text):
                 add(run)
-    if len(out) > MAX_CHUNKS:
-        # Keep the whole text, then sample the rest evenly so a payload at the end is not dropped.
-        head, rest = out[:1], out[1:]
-        step = len(rest) / (MAX_CHUNKS - 1)
-        out = head + [rest[int(i * step)] for i in range(MAX_CHUNKS - 1)]
-    return out
+    whole = whole[:MAX_CHUNKS // 2] + whole[MAX_CHUNKS // 2:][-1:]
+    room = MAX_CHUNKS - len(whole)
+    if len(parts) > room:
+        # Sample evenly so a payload at the end is not dropped.
+        step = len(parts) / room
+        parts = [parts[int(i * step)] for i in range(room)]
+    return whole + parts
 
 
 # ============================================================================ the model
@@ -162,6 +172,10 @@ class SemanticEncoder:
         self.load_seconds: float | None = None
         self._model: Any = None
         self._lock = threading.Lock()
+        # A chat client resends the whole history on every turn, so most sentences were encoded
+        # moments ago. Keyed by hash: no prompt text is kept in memory.
+        self._cache: OrderedDict[bytes, Any] = OrderedDict()
+        self._cache_lock = threading.Lock()
 
     @classmethod
     def shared(cls, model_name: str, cache_dir: Path, allow_download: bool, threads: int = 4) -> "SemanticEncoder":
@@ -217,6 +231,26 @@ class SemanticEncoder:
             threading.Thread(target=self.load, name="semantic-model-download", daemon=True).start()
 
     def encode(self, texts: list[str]):
+        import numpy as np
+
+        keys = [hashlib.sha256(t.encode("utf-8", "surrogatepass")).digest() for t in texts]
+        found: dict[bytes, Any] = {}
+        with self._cache_lock:
+            for k in keys:
+                if k in self._cache:
+                    self._cache.move_to_end(k)
+                    found[k] = self._cache[k]
+        missing = {k: t for k, t in zip(keys, texts) if k not in found}
+        if missing:
+            found.update(zip(missing, self._embed(list(missing.values()))))
+            with self._cache_lock:
+                for k in missing:
+                    self._cache[k] = found[k]
+                while len(self._cache) > ENCODE_CACHE_SIZE:
+                    self._cache.popitem(last=False)
+        return np.stack([found[k] for k in keys])
+
+    def _embed(self, texts: list[str]):
         import numpy as np
 
         vectors = np.asarray(list(self._model.embed(texts, batch_size=16)), dtype=np.float32)

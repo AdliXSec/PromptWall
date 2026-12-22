@@ -129,9 +129,10 @@ export function Policy() {
               {(
                 [
                   ["enable_deobfuscation", "De-obfuscation", "Decode Base64, hex, URL-encoding, ROT13, leetspeak, homoglyphs, zero-width and spaced-out letters."],
-                  ["enable_ast_analyzer", "Code-smuggling analyzer", "Rebuild strings assembled in Python/JS snippets, without executing them."],
+                  ["enable_ast_analyzer", "Code-smuggling analyzer", "Work out what code in a prompt would print, in any language, without running it. Refuse to obey output that cannot be worked out."],
                   ["enable_threat_memory", "Threat memory", "Similarity matching against curated and learned attack patterns."],
                   ["enable_semantic", "Meaning in any language", "A local multilingual model compares what the prompt means with known attacks, so a Japanese or Arabic paraphrase is caught too."],
+                  ["enable_conversation_check", "Split attacks", "Read a user's recent messages together, so an order cut into harmless pieces is still caught."],
                   ["enable_pii_redaction", "PII & secret redaction", "Replace validated PII and credentials with placeholders before the model sees them."],
                   ["enable_canary", "Canary token trap", "Plant a per-request token in the system prompt and block any answer or tool call that leaks it."],
                   ["block_on_outbound_pii", "Withhold answers containing PII", "Off: PII in answers is redacted. On: the whole answer is withheld."],

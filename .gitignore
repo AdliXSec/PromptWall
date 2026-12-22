@@ -7,6 +7,8 @@ venv/
 *.egg-info/
 .pytest_cache/
 *.db
+*.db-shm
+*.db-wal
 *.sqlite
 *.sqlite3
 
@@ -30,3 +32,7 @@ Thumbs.db
 
 # Local Python dependency folder (pip install --target)
 backend/.deps/
+
+# Pre-0.4 per-workspace learned-pattern files (now stored in the database)
+backend/tenants/
+backend/models/

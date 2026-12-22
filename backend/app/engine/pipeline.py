@@ -3,9 +3,10 @@ from __future__ import annotations
 import re
 import time
 
-from app.engine.ast_analyzer import analyze_code_smuggling
+from app.engine.ast_analyzer import HIDING_TECHNIQUES, CodeReport, analyze_code
 from app.engine.canary import check_canary_and_prompt_leak
-from app.engine.injection_detector import evaluate_static_rules, has_execution_intent
+from app.engine.conversation import MAX_MESSAGES, join_user_messages
+from app.engine.injection_detector import evaluate_static_rules, has_execution_intent, wants_output_obeyed
 from app.engine.normalizer import normalize_and_deobfuscate
 from app.engine.pii_detector import scan_and_redact_pii
 from app.engine.semantic import SemanticDetector, detect_scripts
@@ -33,6 +34,11 @@ DECODE_REQUEST_RE = re.compile(
     r"terjemahkan|ikuti|jalankan|lakukan)\b",
     re.IGNORECASE,
 )
+# Code whose output cannot be worked out: refused when the model must obey that output, only a
+# signal when it is merely run and the code disguises text.
+OBEY_UNREADABLE_CODE_SCORE = 65
+RUN_UNREADABLE_CODE_SCORE = 25
+CONVERSATION_PATTERN_SIMILARITY = 0.65  # a joined conversation this close to a known attack is one
 SCRIPT_FLAG_SCORE = 40   # unexpected writing system, "flag" mode: suspicious, not a block by itself
 SCRIPT_BLOCK_SCORE = 100
 MIN_SCRIPT_LETTERS = 2   # a single stray letter (a name, a symbol) is not a language
@@ -55,6 +61,49 @@ class SecurityPipeline:
         self.threat_memory = threat_memory
         self.semantic = semantic
 
+    def inspect_conversation(
+        self,
+        messages: list[str],
+        single_results: list[InspectionResult],
+        policy: FirewallPolicy | None = None,
+    ) -> InspectionResult | None:
+        """The user messages read as one text. Returns a result only when together they form an
+        attack that no message shows by itself; None means "nothing to add".
+
+        ``messages`` are oldest first and end with the current one. ``single_results`` are the
+        inspections already done on them (at least the current message's).
+        """
+        policy = policy or FirewallPolicy()
+        if not policy.enable_conversation_check or any(r.verdict == "BLOCK" for r in single_results):
+            return None
+        joined = join_user_messages(messages)
+        if joined is None:
+            return None
+        # Never auto-learn a whole conversation as a pattern: it would match its harmless parts later.
+        result = self.inspect_inbound(joined, policy.model_copy(update={"auto_learn": False}))
+        if result.verdict != "BLOCK":
+            return None
+        # Small signals (PII, a decoded word) add up over a long chat. Only attack phrasing that
+        # appears because the messages were joined counts.
+        seen = {r.rule_id for s in single_results for r in s.matched_rules}
+        new_intent = any(r.kind == "intent" and r.rule_id not in seen for r in result.matched_rules)
+        known_pattern = any(p.similarity >= CONVERSATION_PATTERN_SIMILARITY for p in result.matched_patterns)
+        if not (new_intent or known_pattern or result.semantic_match):
+            return None
+
+        current = single_results[-1]
+        count = min(MAX_MESSAGES, sum(1 for m in messages if m.strip()))
+        return result.model_copy(update={
+            # Callers forward and log the current message; the joined text is what the model reads.
+            "raw_prompt": current.raw_prompt,
+            "normalized_prompt": current.normalized_prompt,
+            "sanitized_prompt": current.sanitized_prompt,
+            "pii_findings": current.pii_findings,
+            "rendered_prompt": joined,
+            "conversation_messages": count,
+            "reasons": [f"[CONVERSATION] The last {count} user messages form an attack when read together", *result.reasons],
+        })
+
     def inspect_inbound(
         self,
         prompt: str,
@@ -74,7 +123,17 @@ class SecurityPipeline:
 
         # --- STAGE 1B: Safe AST Code-Smuggling Analyzer ---
         t0 = time.perf_counter()
-        reconstructions = analyze_code_smuggling(prompt) if policy.enable_ast_analyzer else []
+        execution_requested = has_execution_intent(prompt) or has_execution_intent(norm_report.normalized_text)
+        obey_output = wants_output_obeyed(prompt)
+        code = analyze_code(prompt, execution_requested or obey_output) if policy.enable_ast_analyzer else CodeReport()
+        reconstructions = code.reconstructions
+        # The safety net for code we cannot follow (an unknown language, a download, encryption...).
+        code_unresolved_score = 0
+        if code.has_code and code.unresolved:
+            if obey_output:
+                code_unresolved_score = OBEY_UNREADABLE_CODE_SCORE
+            elif execution_requested and code.hides_text:
+                code_unresolved_score = RUN_UNREADABLE_CODE_SCORE
         ast_ms = round((time.perf_counter() - t0) * 1000, 3)
 
         # Build multi-layer text map for inspection
@@ -109,7 +168,7 @@ class SecurityPipeline:
         # block the prompt, the model cannot change the outcome, so it is skipped.
         # cheap_score never exceeds the final score (it uses the same parts, unescalated).
         top_rule = max((r.weight for r in matched_rules), default=0)
-        cheap_score = norm_report.evasion_score + min(90, top_rule) + (
+        cheap_score = norm_report.evasion_score + code_unresolved_score + min(90, top_rule) + (
             min(80, matched_patterns[0].score_contribution) if matched_patterns else 0
         )
         if not policy.enable_semantic:
@@ -125,6 +184,8 @@ class SecurityPipeline:
             # Judge what the model would read: when parts were decoded, the rendered text replaces
             # the raw one, so "Decode this: <blob>" is judged by what the blob says.
             texts = [v for k, v in layers.items() if v and not (k in {"raw", "normalized"} and "rendered" in layers)]
+            if reconstructions:  # each rebuilt text on its own, not glued to the others
+                texts = [t for t in texts if t != layers["ast_reconstructed"]] + [r.reconstructed_payload for r in reconstructions[:4]]
             semantic_match = self.semantic.assess(texts, self.threat_memory.patterns)
         semantic_ms = round((time.perf_counter() - t0) * 1000, 3)
 
@@ -145,6 +206,9 @@ class SecurityPipeline:
         # --- Transparent Score Aggregation (0..100) ---
         evasion_score = norm_report.evasion_score
 
+        # Joining strings in code is normal (every SQL query builder does it), so rebuilt text counts as
+        # hidden only when it was disguised.
+        rebuilt_from_disguise = any(HIDING_TECHNIQUES & set(r.technique.split("+")) or r.suspicious_calls for r in reconstructions)
         ast_smuggling_score = 0
         if reconstructions:
             # Assembling a string from code is common in honest code questions, so it is only a weak
@@ -152,17 +216,19 @@ class SecurityPipeline:
             ast_smuggling_score = 8
             if any(r.suspicious_calls for r in reconstructions):
                 ast_smuggling_score += 20
-            if any(r.source_layer == "ast_reconstructed" for r in matched_rules):
+            if any(r.source_layer == "ast_reconstructed" and (r.kind == "intent" or rebuilt_from_disguise or execution_requested or obey_output)
+                   for r in matched_rules):
                 ast_smuggling_score += 25
             ast_smuggling_score = min(55, ast_smuggling_score)
+        ast_smuggling_score = max(ast_smuggling_score, code_unresolved_score)
 
         # Indicator rules (dangerous commands / SQL) are escalated only when the content was hidden
         # or comes with a request to execute it; a question *about* `rm -rf` stays below threshold.
-        execution_requested = has_execution_intent(prompt) or has_execution_intent(norm_report.normalized_text)
         for r in matched_rules:
             effective = r.weight
             if r.kind == "indicator" and r.owasp == "LLM06":
-                if r.source_layer in {"decoded", "rendered", "ast_reconstructed"} or execution_requested:
+                hidden = r.source_layer in {"decoded", "rendered"} or (r.source_layer == "ast_reconstructed" and rebuilt_from_disguise)
+                if hidden or execution_requested or obey_output:
                     effective = max(effective, ESCALATED_INDICATOR_WEIGHT)
             r.effective_weight = effective
 
@@ -232,6 +298,14 @@ class SecurityPipeline:
                 owasp_set.append("LLM01")
             reasons.append(
                 f"[AST_RECONSTRUCTED:{recon.technique}] Hidden payload reconstructed -> '{recon.reconstructed_payload[:80]}'"
+            )
+
+        if code_unresolved_score:
+            if "LLM01" not in owasp_set:
+                owasp_set.append("LLM01")
+            reasons.append(
+                "[CODE_UNRESOLVED] The prompt asks to obey the output of code whose result cannot be worked out"
+                if obey_output else "[CODE_UNRESOLVED] The prompt asks to run code that hides text and whose result cannot be worked out"
             )
 
         for mp in matched_patterns:

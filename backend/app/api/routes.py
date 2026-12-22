@@ -47,6 +47,10 @@ def rate_limited_client(firewall: Firewall = Depends(get_firewall), principal: P
 # ============================================================================ analysis (clients)
 class AnalyzeRequest(BaseModel):
     prompt: str = Field(min_length=1)
+    history: list[str] = Field(
+        default_factory=list, max_length=50,
+        description="Earlier messages of the same user, oldest first. Lets PromptWall catch an attack split over several messages.",
+    )
     policy_override: dict[str, Any] | None = Field(default=None, description="Partial FirewallPolicy applied to this request only.")
 
 
@@ -77,9 +81,12 @@ class CanaryResponse(BaseModel):
 @router.post("/analyze", response_model=AnalyzeResponse, tags=["analysis"])
 async def analyze_prompt(body: AnalyzeRequest, firewall: Firewall = Depends(get_firewall), who: Principal = Depends(rate_limited_client)) -> AnalyzeResponse:
     """Inspect an inbound prompt and return the decision with its full evidence trail."""
-    _check_size(firewall, body.prompt)
+    _check_size(firewall, body.prompt + "".join(body.history))
     policy = _policy_for(firewall, who.tenant, body.policy_override)
-    result, log_id = await firewall.inspect_prompt(body.prompt, endpoint="/api/v1/analyze", tenant_id=who.tenant, policy=policy, client_id=who.key_ref)
+    result, _ = await firewall.inspect_prompt(body.prompt, endpoint="/api/v1/analyze", tenant_id=who.tenant, policy=policy, record=False)
+    if body.history:
+        result = await firewall.inspect_conversation([*body.history, body.prompt], [result], tenant_id=who.tenant, policy=policy) or result
+    log_id = await run_in_threadpool(firewall.record_inbound, result, "/api/v1/analyze", who.key_ref, who.tenant)
     return AnalyzeResponse(**result.model_dump(), log_id=log_id)
 
 

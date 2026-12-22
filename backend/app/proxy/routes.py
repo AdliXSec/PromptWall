@@ -144,10 +144,19 @@ async def chat_completions(
         result, _ = await firewall.inspect_prompt(text, endpoint="/v1/chat/completions", tenant_id=who.tenant, policy=policy, record=False)
         inbound.append((idx, result))
 
+    # The model reads the conversation as a whole, so pieces that are harmless one by one are
+    # inspected together too. Tool messages are other people's text and stay out of the join.
+    user_turns = [(_message_text(messages[i]), r) for i, r in inbound if messages[i].get("role") == "user"]
+    together: InspectionResult | None = None
+    if len(user_turns) > 1:
+        together = await firewall.inspect_conversation(
+            [t for t, _ in user_turns], [r for _, r in user_turns], tenant_id=who.tenant, policy=policy,
+        )
+
     inbound_log_id: int | None = None
     worst_in: InspectionResult | None = None
     if inbound:
-        worst_in = _worst([r for _, r in inbound])
+        worst_in = _worst([r for _, r in inbound] + ([together] if together else []))
         inbound_log_id = await run_in_threadpool(firewall.record_inbound, worst_in, "/v1/chat/completions", who.key_ref, who.tenant)
 
     if worst_in is not None and worst_in.decision == "BLOCK":
