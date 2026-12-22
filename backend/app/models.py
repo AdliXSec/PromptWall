@@ -23,6 +23,8 @@ class FirewallPolicy(BaseModel):
     auto_learn_threshold: int = Field(default=88, ge=50, le=100)
     # Multilingual meaning-based detection (local embedding model).
     enable_semantic: bool = True
+    # Also inspect the recent user messages joined together, for attacks split over several turns.
+    enable_conversation_check: bool = True
     # Writing systems this app expects (e.g. ["latin"]); empty = any. Text in another script is
     # flagged (adds risk) or blocked outright.
     allowed_scripts: list[str] = Field(default_factory=list, max_length=40)
@@ -176,6 +178,8 @@ class InspectionResult(BaseModel):
     score_breakdown: ScoreBreakdown = Field(default_factory=ScoreBreakdown)
     stage_timings: StageTimings = Field(default_factory=StageTimings)
     auto_learned_pattern_id: str | None = None
+    # > 0: the verdict is about this many user messages read together, not about one message.
+    conversation_messages: int = 0
 
 
 class OutboundInspectionResult(BaseModel):
