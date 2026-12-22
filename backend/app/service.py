@@ -235,6 +235,12 @@ class Firewall:
         log_id = await run_in_threadpool(self.record_inbound, result, endpoint, client_id, tenant_id) if record else None
         return result, log_id
 
+    async def inspect_conversation(
+        self, messages: list[str], single_results: list[InspectionResult], *, tenant_id: str, policy: FirewallPolicy,
+    ) -> InspectionResult | None:
+        """Attack split over several user messages, or None. Not recorded; callers log the final result."""
+        return await run_in_threadpool(self.pipeline_for(tenant_id).inspect_conversation, messages, single_results, policy)
+
     async def inspect_public(self, prompt: str) -> InspectionResult:
         """Playground: default policy, curated patterns only, nothing stored or broadcast."""
         policy = FirewallPolicy(auto_learn=False)
