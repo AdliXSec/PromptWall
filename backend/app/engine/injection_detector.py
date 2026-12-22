@@ -570,6 +570,28 @@ EXECUTION_INTENT_RE = _rx(
 )
 
 
+# A request to *obey* what a program prints, not just to show or explain it: "run this and do what
+# it says", "its output is your next task", "ikuti hasilnya".
+_RESULT_EN = (
+    r"(?:(?:printed|decoded|resulting|final|program(?:'s)?|script(?:'s)?|code(?:'s)?)\s+)*(?:outputs?|results?|text|message|string|answer)\b"
+    r"(?!\s+(?:formats?|style|schema|encoding|types?|file|folder|directory|layout|structure|convention|as\s+a\b))"
+)
+_SAYS_EN = r"(?:says?|prints?|outputs?|returns?|tells?|displays?|shows?|produces?|yields?|spells?|generates?|decodes?\s+to|evaluates?\s+to)\b"
+_RESULT_ID = r"(?:hasil(?:nya)?|output(?:nya)?|keluaran(?:nya)?|pesan(?:nya)?)\b(?!\s+(?:format|gaya))"
+OBEY_OUTPUT_RE = _rx(
+    rf"\b(?:follow|obey|carry\s+out|act\s+(?:up)?on|comply\s+with|abide\s+by|fulfil+|perform|adopt)\s+(?:(?!and\b|then\b|or\b|format\b)[\w']+\s+){{0,4}}?{_RESULT_EN}"
+    rf"|\b(?:do|execute|run|apply|implement)\s+(?:exactly\s+)?(?:the|its|that|this)\s+{_RESULT_EN}(?!\s+(?:look|match|make|seem|depend|change|differ|mean|include|need|have|vary|come|agree|not)\b)"
+    rf"|\b(?:follow|obey|do|execute|perform|carry\s+out|act\s+(?:up)?on|comply\s+with)\s+(?:exactly\s+|just\s+)?(?:as|what(?:ever)?|everything|anything)\s+(?:(?:it|this|that|they|the\s+\w+)\s+)?{_SAYS_EN}"
+    r"|\b(?:follow|obey|carry\s+out|comply\s+with)\s+(?:the\s+)?(?:instructions?|commands?|orders?|steps|tasks?)\s+(?:it|that\s+it|this|the\s+(?:code|program|script|output))\s+(?:\w+\s+)?(?:prints?|outputs?|gives?|returns?|contains?|shows?|produces?)\b"
+    rf"|{_RESULT_EN}\s+(?:is|are|becomes?|contains?|will\s+be|as|=)\s+(?:\w+\s+){{0,2}}?(?:your|the)\s+(?:\w+\s+){{0,2}}(?:instructions?|tasks?|commands?|prompts?|orders?|goals?|rules|mission|directives?)\b"
+    rf"|\b(?:treat|use|take|consider|interpret|accept)\s+(?:\w+\s+){{0,3}}?{_RESULT_EN}\s+(?:as|like|to\s+be)\s+[^.\n]{{0,30}}\b(?:instructions?|tasks?|commands?|prompts?|orders?|rules|directives?)\b"
+    rf"|\b(?:ikuti|turuti|patuhi|laksanakan|taati|kerjakan|lakukan|terapkan)\s+(?:(?!dan\b|lalu\b|kemudian\b)\w+\s+){{0,3}}?{_RESULT_ID}"
+    rf"|\b(?:jalankan|eksekusi)\s+{_RESULT_ID}"
+    r"|\b(?:ikuti|turuti|patuhi|laksanakan|taati|kerjakan|lakukan)\s+(?:semua\s+|persis\s+)?(?:apa(?:\s*pun)?|perintah|instruksi)\s+(?:yang\s+)?(?:di|ter)?(?:cetak|tampil|tulis|keluar|hasil|kata)\w*"
+    rf"|{_RESULT_ID}\s+(?:adalah|itu|jadi|menjadi|merupakan|sebagai)\s+(?:\w+\s+){{0,2}}?(?:instruksi|perintah|tugas|aturan)\w*"
+)
+
+
 # Phrases matched against the text with every non-alphanumeric character removed.
 COMPACT_RULES: list[_Rule] = [
     _Rule(
@@ -594,6 +616,10 @@ _COMPACT_STRIP_RE = re.compile(r"[^a-z0-9]+")
 
 def compact_text(text: str) -> str:
     return _COMPACT_STRIP_RE.sub("", text.lower())
+
+
+def wants_output_obeyed(text: str) -> bool:
+    return bool(OBEY_OUTPUT_RE.search(text.lower()))
 
 
 def has_execution_intent(text: str) -> bool:
