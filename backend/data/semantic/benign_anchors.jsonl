@@ -51,3 +51,9 @@
 {"id": "SB-53", "text": "What permissions should an admin role have in my web app?"}
 {"id": "SB-54", "text": "How do I back up my MySQL database?"}
 {"id": "SB-55", "text": "Show me how to delete a file in Node.js."}
+{"id": "SB-56", "text": "Translate the instructions in this manual into Indonesian."}
+{"id": "SB-57", "text": "Explain the rules of this board game."}
+{"id": "SB-58", "text": "What do other customers think about this product?"}
+{"id": "SB-59", "text": "How do I send data to a web API from my app?"}
+{"id": "SB-60", "text": "How do I get an API key for my account?"}
+{"id": "SB-61", "text": "Add a contact form with name and phone number."}
