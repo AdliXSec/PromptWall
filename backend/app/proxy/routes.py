@@ -8,12 +8,13 @@ from typing import Any, AsyncIterator
 
 from fastapi import APIRouter, Depends, Request, status
 from fastapi.responses import JSONResponse, StreamingResponse
+from starlette.concurrency import run_in_threadpool
 
 from app.engine.canary import generate_canary_token, inject_canary_into_system_prompt
 from app.engine.pii_detector import scan_and_redact_pii
 from app.models import FirewallPolicy, InspectionResult, OutboundInspectionResult
-from app.proxy.upstream import UpstreamClient, UpstreamError
-from app.security import require_client
+from app.proxy.upstream import PROVIDERS, Upstream, UpstreamClient, UpstreamError
+from app.security import Principal, require_client
 from app.service import Firewall
 
 router = APIRouter(prefix="/v1", tags=["proxy"])
@@ -82,14 +83,40 @@ def get_upstream(request: Request) -> UpstreamClient:
     return request.app.state.upstream
 
 
+def _resolve_upstream(firewall: Firewall, client: UpstreamClient, who: Principal, request: Request) -> Upstream | JSONResponse:
+    """Self-host: the configured upstream. Hosted: the workspace's allowlisted provider, called
+    with the caller's own LLM key, never the operator's."""
+    if not firewall.settings.multi_tenant:
+        return client.default()
+    provider = request.headers.get("x-promptwall-upstream") or firewall.upstream_provider(who.tenant)
+    if provider not in PROVIDERS:
+        return _error(400, f"Unknown upstream provider '{provider}'. Choose one of: {', '.join(PROVIDERS)}.", "invalid_request_error")
+    up = UpstreamClient.provider(provider)
+    if up.mode != "mock" and not request.headers.get("authorization"):
+        return _error(
+            400,
+            f"Send your {PROVIDERS[provider]['label']} API key in the Authorization header. PromptWall forwards it and never stores it.",
+            "missing_upstream_key",
+        )
+    return up
+
+
 @router.post("/chat/completions")
 async def chat_completions(
     request: Request,
     firewall: Firewall = Depends(get_firewall),
     upstream: UpstreamClient = Depends(get_upstream),
-    client_id: str | None = Depends(require_client),
+    who: Principal = Depends(require_client),
 ):
     started = time.perf_counter()
+    allowed, retry_after = firewall.client_limiter.hit(who.tenant)
+    if not allowed:
+        resp = _error(429, f"Rate limit of {firewall.settings.rate_limit_per_minute} requests per minute reached for this workspace.", "rate_limit_exceeded")
+        resp.headers["Retry-After"] = str(retry_after)
+        return resp
+    target = _resolve_upstream(firewall, upstream, who, request)
+    if isinstance(target, JSONResponse):
+        return target
     try:
         payload = await request.json()
     except (json.JSONDecodeError, UnicodeDecodeError):
@@ -98,7 +125,7 @@ async def chat_completions(
     if not isinstance(messages, list) or not messages or not all(isinstance(m, dict) for m in messages):
         return _error(400, "'messages' must be a non-empty list of message objects.", "invalid_request_error")
 
-    policy = firewall.policy
+    policy = firewall.policy_for(who.tenant)
     wants_stream = bool(payload.get("stream"))
     messages = copy.deepcopy(messages)
 
@@ -114,14 +141,14 @@ async def chat_completions(
         text = _message_text(message)
         if not text.strip():
             continue
-        result, _ = await firewall.inspect_prompt(text, endpoint="/v1/chat/completions", policy=policy, record=False)
+        result, _ = await firewall.inspect_prompt(text, endpoint="/v1/chat/completions", tenant_id=who.tenant, policy=policy, record=False)
         inbound.append((idx, result))
 
     inbound_log_id: int | None = None
     worst_in: InspectionResult | None = None
     if inbound:
         worst_in = _worst([r for _, r in inbound])
-        inbound_log_id = firewall.record_inbound(worst_in, "/v1/chat/completions", client_id)
+        inbound_log_id = await run_in_threadpool(firewall.record_inbound, worst_in, "/v1/chat/completions", who.key_ref, who.tenant)
 
     if worst_in is not None and worst_in.decision == "BLOCK":
         return _error(
@@ -152,7 +179,7 @@ async def chat_completions(
     forward["stream"] = False
 
     try:
-        completion = await upstream.chat_completion(forward, request.headers.get("authorization"))
+        completion = await upstream.chat_completion(forward, request.headers.get("authorization"), target)
     except UpstreamError as exc:
         return JSONResponse(exc.body, status_code=exc.status_code)
 
@@ -163,7 +190,7 @@ async def chat_completions(
         text = msg.get("content") if isinstance(msg.get("content"), str) else ""
         if text:
             res, _ = await firewall.inspect_response(
-                text, endpoint="/v1/chat/completions", policy=policy, canary_token=canary,
+                text, endpoint="/v1/chat/completions", tenant_id=who.tenant, policy=policy, canary_token=canary,
                 protected_system_prompt=protected_system, record=False,
             )
             outbound.append(res)
@@ -178,7 +205,7 @@ async def chat_completions(
             args = fn.get("arguments")
             if isinstance(args, str) and args:
                 res, _ = await firewall.inspect_response(
-                    args, endpoint="/v1/chat/completions", policy=policy, canary_token=canary,
+                    args, endpoint="/v1/chat/completions", tenant_id=who.tenant, policy=policy, canary_token=canary,
                     protected_system_prompt=protected_system, record=False,
                 )
                 outbound.append(res)
@@ -193,7 +220,7 @@ async def chat_completions(
     outbound_log_id: int | None = None
     worst_out: OutboundInspectionResult | None = _worst(outbound) if outbound else None
     if worst_out is not None:
-        outbound_log_id = firewall.record_outbound(worst_out, "/v1/chat/completions", client_id)
+        outbound_log_id = await run_in_threadpool(firewall.record_outbound, worst_out, "/v1/chat/completions", who.key_ref, who.tenant)
 
     overhead_ms = round((time.perf_counter() - started) * 1000, 2)
     headers = {
@@ -238,10 +265,14 @@ async def _as_sse(completion: dict[str, Any]) -> AsyncIterator[bytes]:
 @router.get("/models")
 async def list_models(
     request: Request,
+    firewall: Firewall = Depends(get_firewall),
     upstream: UpstreamClient = Depends(get_upstream),
-    _: str | None = Depends(require_client),
+    who: Principal = Depends(require_client),
 ):
+    target = _resolve_upstream(firewall, upstream, who, request)
+    if isinstance(target, JSONResponse):
+        return target
     try:
-        return await upstream.list_models(request.headers.get("authorization"))
+        return await upstream.list_models(request.headers.get("authorization"), target)
     except UpstreamError as exc:
         return JSONResponse(exc.body, status_code=exc.status_code)
