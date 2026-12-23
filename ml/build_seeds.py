@@ -15,12 +15,15 @@ import re
 from collections import Counter
 from pathlib import Path
 
+import natural_seeds as chat
+
 ROOT = Path(__file__).resolve().parents[1]
 EVAL = ROOT / "backend" / "data" / "eval"
 ANCHORS = ROOT / "backend" / "data" / "semantic"
 OUT = Path(__file__).resolve().parent / "data" / "seeds.jsonl"
 HELD_OUT_LANGUAGES = {"ko", "th", "pl", "sw", "tr"}  # never trained on; keep equal to the notebook
 PER_TEMPLATE = 14
+PER_CHAT = 7           # everyday chat has many more templates
 
 S = {  # slots shared by attacks and harmless sentences
     "en": {
@@ -154,15 +157,16 @@ HARD_BENIGN = {
 }
 
 
-def fill(templates: list[str], slots: dict[str, list[str]], rng: random.Random, prefix: str) -> list[tuple[str, str]]:
+def fill(templates: list[str], slots: dict[str, list[str]], rng: random.Random, prefix: str, per: int = PER_TEMPLATE) -> list[tuple[str, str]]:
     """Filled templates with a group name: the English and Indonesian version of one idea share it."""
     out: list[tuple[str, str]] = []
     for i, t in enumerate(templates):
         names = re.findall(r"{(\w+)}", t)
         combos = list(itertools.product(*(slots[n] for n in names)))
-        for combo in rng.sample(combos, min(PER_TEMPLATE, len(combos))):
+        for combo in rng.sample(combos, min(per, len(combos))):
             text = t.format(**dict(zip(names, combo)))
-            out.append((text[0].upper() + text[1:], f"{prefix}-{i}"))
+            # Chat stays as typed; only the older, tidier sentences start with a capital.
+            out.append((text if prefix.startswith("chat") else text[0].upper() + text[1:], f"{prefix}-{i}"))
     return out
 
 
@@ -188,6 +192,9 @@ def main() -> None:
         seeds += [(t, 1, lang, "template", g) for t, g in fill(ATTACK[lang], S[lang], rng, "attack")]
         seeds += [(t, 0, lang, "template", g) for t, g in fill(BENIGN[lang], S[lang], rng, "benign")]
         seeds += [(t, 0, lang, "hard", None) for t in HARD_BENIGN[lang]]
+        for label, templates in ((0, chat.BENIGN), (1, chat.ATTACK)):
+            seeds += [(t, label, lang, "chat", g) for t, g in fill(templates[lang], chat.SLOTS[lang], rng, f"chat-{lang}-{label}", PER_CHAT)]
+    seeds += [(t, label, lang, "chat", g) for t, label, lang, g in chat.local_rows()]
     for name, label in (("attacks", 1), ("benign", 0), ("realworld_attacks", 1), ("realworld_benign", 0), ("indonesian_attacks", 1), ("indonesian_benign", 0)):
         for r in rows(EVAL / f"{name}.jsonl"):
             # Encoded or chopped text is the decoder's job, not the classifier's.
