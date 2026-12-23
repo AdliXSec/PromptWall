@@ -28,13 +28,15 @@ export interface ConnectionSettings {
 }
 
 const STORAGE_KEY = "promptwall.connection.v1";
-const ENV_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "";
+// Set by the server that hosts the console (/config.js), else at build time.
+const ENV_BASE = window.__PROMPTWALL_API__ || ((import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "");
 
 function readStored(): ConnectionSettings {
   const fallback = { baseUrl: ENV_BASE, adminKey: "", clientKey: "" };
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    return raw ? { ...fallback, ...(JSON.parse(raw) as Partial<ConnectionSettings>) } : fallback;
+    const stored = raw ? { ...fallback, ...(JSON.parse(raw) as Partial<ConnectionSettings>) } : fallback;
+    return { ...stored, baseUrl: stored.baseUrl || ENV_BASE };
   } catch {
     return fallback;
   }
