@@ -54,14 +54,15 @@ browser: `https://203-0-113-1.sslip.io/health`.
 
 ## 4. CI/CD backend
 
-Di GitHub: **Settings > Secrets and variables > Actions**. Isinya dari langkah 3.
+Di GitHub: **Settings > Environments > New environment**, beri nama `deploy`, lalu isi di dalamnya. Datanya dari
+langkah 3.
 
-| Tab | Nama | Isi |
+| Bagian | Nama | Isi |
 | --- | --- | --- |
-| Variables | `VPS_HOST` | IP VPS |
-| Variables | `VPS_USER` | `ubuntu` |
-| Variables | `VPS_HOST_KEY` | Baris `ssh-ed25519 AAAA...` |
-| Secrets | `VPS_SSH_KEY` | Semua baris kunci, dari `-----BEGIN` sampai `END ... -----` |
+| Environment variables | `VPS_HOST` | IP VPS |
+| Environment variables | `VPS_USER` | `ubuntu` |
+| Environment variables | `VPS_HOST_KEY` | Baris `ssh-ed25519 AAAA...` |
+| Environment secrets | `VPS_SSH_KEY` | Semua baris kunci, dari `-----BEGIN` sampai `END ... -----` |
 
 Setelah itu, setiap perubahan `backend/` yang masuk ke `main` akan dites di SQLite dan PostgreSQL, lalu dipasang.
 Kalau tes gagal, tidak ada yang dipasang. Kalau versi baru tidak mau jalan, VPS kembali ke versi sebelumnya dan

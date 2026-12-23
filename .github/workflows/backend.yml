@@ -1,6 +1,7 @@
 # Tests the backend on every change. After a change reaches main and the tests pass, it is
 # installed on the server (deploy/deploy.sh there builds it, checks it, and goes back if it fails).
-# Setup: DEPLOY.md. Without the repository variable VPS_HOST only the tests run.
+# Setup: DEPLOY.md. The server's address and key are in the GitHub environment "deploy"; without
+# them nothing is installed.
 name: Backend
 
 on:
@@ -61,7 +62,9 @@ jobs:
 
   deploy:
     needs: test
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.VPS_HOST != ''
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    # Its variables and secret are readable in the steps below, not in the "if" above.
+    environment: deploy
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # One deployment at a time, and never cut one off halfway.
@@ -76,6 +79,10 @@ jobs:
           HOST_KEY: ${{ vars.VPS_HOST_KEY }}
           SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
         run: |
+          if [ -z "$HOST" ]; then
+            echo "::warning::Not installed: VPS_HOST is missing in the environment 'deploy' (see DEPLOY.md)."
+            exit 0
+          fi
           install -m 700 -d ~/.ssh
           (umask 077 && printf '%s\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/deploy)
           printf '%s %s\n' "$HOST" "$HOST_KEY" > ~/.ssh/known_hosts
