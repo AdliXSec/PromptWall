@@ -289,7 +289,7 @@ function LogBody({ log, learning }: { log: LogDetail; learning: boolean }) {
           </div>
         ))}
       </dl>
-      {log.prompt_sha256 && <p className="-mt-2 truncate font-mono text-[11px] text-pw-faint" title={log.prompt_sha256}>sha256 {log.prompt_sha256}</p>}
+      {log.prompt_sha256 && <p className="-mt-2 min-h-max truncate font-mono text-[11px] text-pw-faint" title={log.prompt_sha256}>sha256 {log.prompt_sha256}</p>}
 
       <section>
         <SectionTitle>Why</SectionTitle>
