@@ -3,6 +3,9 @@ may create databases, e.g. postgresql://promptwall:pwtest@localhost:55432/prompt
 
 Each test then gets a fresh, empty database (exposed as PROMPTWALL_TEST_DATABASE_URL), which is
 dropped afterwards. Without the variable, tests use SQLite files in tmp_path.
+
+The trained intent model (600 MB of RAM) is off, except in test_intent_model.py. Run everything with
+it by setting INTENT_ENABLED=true.
 """
 from __future__ import annotations
 
@@ -11,6 +14,8 @@ import secrets
 from collections.abc import Iterator
 
 import pytest
+
+os.environ.setdefault("INTENT_ENABLED", "false")  # before app.config reads the environment
 
 PG_ADMIN_URL = os.environ.get("PROMPTWALL_TEST_PG_URL", "")
 
