@@ -104,7 +104,7 @@ other people that were not used for training):
 | | Without the model | With it |
 | --- | --- | --- |
 | Attacks blocked, all evaluation files | 705/936 | 824/936 |
-| Harmless prompts blocked, all evaluation files | 12/869 | 26/869 |
+| Harmless prompts blocked, all evaluation files | 12/869 | 25/869 |
 | Everyday requests by real people blocked (MASSIVE, Banking77) | 6/1800 | 5/1800 |
 | Real attack attempts blocked (Lakera Gandalf, DEF CON Mosscap) | 147/262 | 259/262 |
 | Attacks split over several messages blocked | 11/16 | 16/16 |

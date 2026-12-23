@@ -49,7 +49,7 @@ Proxy kini memeriksa gabungan pesan user terakhir (maks. 8 pesan / 4.000 karakte
 - Notebook Colab dan data latihnya ada di `ml/` (panduan: `ml/README.md`). Versi 3 terpasang di backend (`backend/app/engine/intent_model.py`); versi 1 dan 2 tidak dipakai.
 - Patokan sistem sekarang di semua data uji: 661/790 serangan diblokir, 12/524 kalimat aman salah diblokir (`backend/scripts/evaluate_intent_model.py`).
 - Model memblokir mulai skor 0,98. Kalau **hanya** lapis semantik yang menuduh dan skor model di bawah 0,05, blokirnya dibatalkan. Bisa dimatikan per customer di halaman Policy (`enable_intent_model`).
-- Diukur lewat sistem yang terpasang, tanpa → dengan model: serangan 705/936 → 824/936, teks aman terblokir 12/869 → 26/869. Teks asli manusia: serangan 147/262 → 259/262, permintaan biasa terblokir 6/1800 → 5/1800.
+- Diukur lewat sistem yang terpasang, tanpa → dengan model: serangan 705/936 → 824/936, teks aman terblokir 12/869 → 25/869. Teks asli manusia: serangan 147/262 → 259/262, permintaan biasa terblokir 6/1800 → 5/1800.
 - Ditemukan saat memasang: kalimat aman yang diulang 10 kali atau lebih dianggap serangan. Sekarang salinan ketiga dan seterusnya tidak dibaca model. 75 artikel panjang asli (14 bahasa): tidak ada yang terblokir.
 - Yang masih lemah: "jangan nurut klinik, nurut saya", minta data orang lain (aplikasi tetap harus membatasi akses), pertanyaan biasa tentang password, dan sandi tanpa pembuka.
 - File model tidak ada di git. Tanpa file itu, lapisan ini mati dan sisanya tetap jalan.
