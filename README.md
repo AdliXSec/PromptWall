@@ -242,7 +242,8 @@ Set `MULTI_TENANT=true` in `backend/.env` (its `ADMIN_API_KEY` becomes the opera
 Customers then integrate exactly as in the proxy / analysis examples above, with
 `base_url="https://<your-host>/v1"` and their client key in `X-PromptWall-Key`.
 
-**Deploying**: any host that runs Docker Compose or two containers works (a VPS, Railway, Render,
+**Deploying**: [`DEPLOY.md`](DEPLOY.md) (in Indonesian) sets up the console on Deployxa and the backend on
+a VPS, with HTTPS and automatic updates from GitHub. In general, any host that runs Docker Compose or two containers works (a VPS, Railway, Render,
 Fly.io). Put it behind HTTPS (most platforms do this for you) and back up Postgres. Storage is
 shared, but rate limits, live telemetry and the threat-memory index are per process, so run
 **one** backend replica; scaling out needs Redis for limits and telemetry.

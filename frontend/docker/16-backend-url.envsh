@@ -1,0 +1,11 @@
+#!/bin/sh
+# Sourced by the nginx image before it fills in nginx.conf. One variable decides both setups:
+#   PROMPTWALL_BACKEND=http://promptwall-backend:8000   same machine: nginx forwards the API
+#   PROMPTWALL_BACKEND=https://api.example.com          another server: the browser calls it directly
+#                                                       (live feed and per-visitor limits keep working)
+PROMPTWALL_BACKEND="${PROMPTWALL_BACKEND%/}"
+case "$PROMPTWALL_BACKEND" in
+    https://*) PROMPTWALL_API_URL="$PROMPTWALL_BACKEND"; PROMPTWALL_HOST_HEADER='$proxy_host' ;;
+    *)         PROMPTWALL_API_URL="";                    PROMPTWALL_HOST_HEADER='$host' ;;
+esac
+export PROMPTWALL_BACKEND PROMPTWALL_API_URL PROMPTWALL_HOST_HEADER

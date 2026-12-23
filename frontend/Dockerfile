@@ -11,8 +11,10 @@ RUN npm run build
 
 FROM nginx:1.27-alpine
 COPY nginx.conf /etc/nginx/templates/default.conf.template
+COPY --chmod=755 docker/16-backend-url.envsh /docker-entrypoint.d/
 COPY --from=build /src/dist /usr/share/nginx/html
-# Where nginx forwards API traffic; the compose service name by default.
+# Where the API is: the compose service name by default. With an https:// address on another server
+# the browser calls it directly; add the console's address to CORS_ORIGINS there.
 ENV PROMPTWALL_BACKEND=http://backend:8000
 EXPOSE 80
 HEALTHCHECK --interval=15s --timeout=3s --retries=3 CMD wget -qO- http://127.0.0.1/healthz >/dev/null || exit 1

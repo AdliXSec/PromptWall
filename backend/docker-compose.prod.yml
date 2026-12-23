@@ -1,0 +1,38 @@
+# The backend on a public server: adds HTTPS and closes port 8000 to the outside.
+# Used together with docker-compose.yml by deploy/deploy.sh. See DEPLOY.md.
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "3" }
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      API_DOMAIN: "${API_DOMAIN:?API_DOMAIN is missing in backend/.env, e.g. 203-0-113-1.sslip.io}"
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy:/etc/caddy:ro  # the folder, so that a new Caddyfile is seen after an update
+      - caddy_data:/data  # certificates: keep them, issuing is rate-limited
+      - caddy_config:/config
+    depends_on: [backend]
+    networks: [internal]
+    logging: *logging
+
+  backend:
+    # Only this server can reach the port directly (health checks); visitors go through Caddy.
+    ports: !override
+      - "127.0.0.1:8000:8000"
+    logging: *logging
+
+  postgres:
+    logging: *logging
+
+volumes:
+  caddy_data:
+    name: promptwall-caddy-data
+  caddy_config:
+    name: promptwall-caddy-config
