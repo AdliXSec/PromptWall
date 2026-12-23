@@ -27,6 +27,12 @@ const MODES: Array<{ value: ActionMode; label: string; tile: string; text: strin
   { value: "MONITOR", label: "Monitor", tile: "tile-sky", text: "Shadow mode: nothing is changed or blocked. Verdicts are still logged, so you can tune before enforcing." },
 ];
 
+const UNREADABLE_CODE: Record<FirewallPolicy["unreadable_code_action"], string> = {
+  block: "Refused, even when the hidden output is harmless. Right for most chatbots.",
+  flag: "Allowed unless something else looks wrong; the reason is still logged. For coding assistants. A command hidden in a download can get through.",
+  off: "Ignored. Code that can be worked out is still checked.",
+};
+
 function Slider({ id, label, value, min, max, onChange, disabled, children }: { id: string; label: string; value: number; min: number; max: number; onChange: (v: number) => void; disabled?: boolean; children?: ReactNode }) {
   return (
     <div className={cx("grid gap-2", disabled && "opacity-45")}>
@@ -129,7 +135,7 @@ export function Policy() {
               {(
                 [
                   ["enable_deobfuscation", "De-obfuscation", "Decode Base64, hex, URL-encoding, ROT13, leetspeak, homoglyphs, zero-width and spaced-out letters."],
-                  ["enable_ast_analyzer", "Code-smuggling analyzer", "Work out what code in a prompt would print, in any language, without running it. Refuse to obey output that cannot be worked out."],
+                  ["enable_ast_analyzer", "Code-smuggling analyzer", "Work out what code in a prompt would print, in any language, without running it."],
                   ["enable_threat_memory", "Threat memory", "Similarity matching against curated and learned attack patterns."],
                   ["enable_semantic", "Meaning in any language", "A local multilingual model compares what the prompt means with known attacks, so a Japanese or Arabic paraphrase is caught too."],
                   ["enable_conversation_check", "Split attacks", "Read a user's recent messages together, so an order cut into harmless pieces is still caught."],
@@ -140,6 +146,23 @@ export function Policy() {
               ).map(([key, label, desc]) => (
                 <li key={key} className="border-b border-pw-line py-3.5 first:pt-0 last:border-b-0 last:pb-0">
                   <Toggle checked={Boolean(draft[key])} onChange={(v) => set(key, v as never)} label={label} description={desc} />
+                  {key === "enable_ast_analyzer" && draft.enable_ast_analyzer && (
+                    <div className="mt-3 grid justify-items-start gap-2">
+                      <span className="text-[12.5px] font-semibold">Asked to obey code it cannot work out</span>
+                      <Segmented
+                        label="When a prompt asks to obey the output of code that cannot be worked out"
+                        small
+                        value={draft.unreadable_code_action}
+                        onChange={(v) => set("unreadable_code_action", v)}
+                        options={[
+                          { value: "block", label: "Block" },
+                          { value: "flag", label: "Add risk (+25)" },
+                          { value: "off", label: "Off" },
+                        ]}
+                      />
+                      <p className="text-[12px] text-pw-faint">{UNREADABLE_CODE[draft.unreadable_code_action]}</p>
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>
