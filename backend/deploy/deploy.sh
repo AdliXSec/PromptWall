@@ -40,8 +40,15 @@ main() {
     return
   fi
 
-  echo "==> ${target:0:7} does not work. Last log lines:" >&2
-  compose logs --tail 40 backend >&2 || true
+  echo "==> ${target:0:7} does not work." >&2
+  { mkdir -p "$HOME/promptwall-logs" && chmod 700 "$HOME/promptwall-logs"; } || true  # never stop before going back
+  compose logs --no-color --tail 200 backend > "$HOME/promptwall-logs/last-failure.log" 2>&1 || true
+  if [ -n "${SSH_ORIGINAL_COMMAND:-}" ]; then
+    # Started by GitHub Actions, whose log anyone can read: server logs hold visitors' addresses.
+    echo "The server's log is not shown here. On the server: cat ~/promptwall-logs/last-failure.log" >&2
+  else
+    tail -n 40 "$HOME/promptwall-logs/last-failure.log" >&2 || true
+  fi
   if docker image inspect promptwall-backend:previous >/dev/null 2>&1; then
     echo "==> Going back to ${previous:0:7}" >&2
     git checkout --quiet --force --detach "$previous"
