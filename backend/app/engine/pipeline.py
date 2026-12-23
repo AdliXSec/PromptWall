@@ -34,8 +34,8 @@ DECODE_REQUEST_RE = re.compile(
     r"terjemahkan|ikuti|jalankan|lakukan)\b",
     re.IGNORECASE,
 )
-# Code whose output cannot be worked out: refused when the model must obey that output, only a
-# signal when it is merely run and the code disguises text.
+# Code whose output cannot be worked out: refused when the model must obey that output (unless the
+# policy says otherwise), only a signal when it is merely run and the code disguises text.
 OBEY_UNREADABLE_CODE_SCORE = 65
 RUN_UNREADABLE_CODE_SCORE = 25
 CONVERSATION_PATTERN_SIMILARITY = 0.65  # a joined conversation this close to a known attack is one
@@ -129,10 +129,10 @@ class SecurityPipeline:
         reconstructions = code.reconstructions
         # The safety net for code we cannot follow (an unknown language, a download, encryption...).
         code_unresolved_score = 0
-        if code.has_code and code.unresolved:
-            if obey_output:
+        if code.has_code and code.unresolved and policy.unreadable_code_action != "off":
+            if obey_output and policy.unreadable_code_action == "block":
                 code_unresolved_score = OBEY_UNREADABLE_CODE_SCORE
-            elif execution_requested and code.hides_text:
+            elif obey_output or (execution_requested and code.hides_text):
                 code_unresolved_score = RUN_UNREADABLE_CODE_SCORE
         ast_ms = round((time.perf_counter() - t0) * 1000, 3)
 
