@@ -26,6 +26,8 @@ class FirewallPolicy(BaseModel):
     auto_learn_threshold: int = Field(default=88, ge=50, le=100)
     # Multilingual meaning-based detection (local embedding model).
     enable_semantic: bool = True
+    # Trained attack/harmless model (local). It can also overrule a block that only the semantic layer wants.
+    enable_intent_model: bool = True
     # Also inspect the recent user messages joined together, for attacks split over several turns.
     enable_conversation_check: bool = True
     # Writing systems this app expects (e.g. ["latin"]); empty = any. Text in another script is
@@ -134,12 +136,24 @@ class SemanticMatch(BaseModel):
     score_contribution: int = 0
 
 
+class IntentAssessment(BaseModel):
+    """What the trained intent model thinks of the prompt."""
+    score: float  # 0..1, how sure it is that this is an attack
+    is_attack: bool = False
+    overruled_semantic: bool = False  # the semantic layer alone wanted to block; the model was sure it is harmless
+    matched_text: str = ""  # the attacking part, only for attacks
+    windows_read: int = 1  # long texts are read in parts...
+    windows_total: int = 1  # ...up to a limit
+    score_contribution: int = 0
+
+
 class StageTimings(BaseModel):
     normalizer_ms: float = 0.0
     ast_analyzer_ms: float = 0.0
     rules_ms: float = 0.0
     threat_memory_ms: float = 0.0
     semantic_ms: float = 0.0
+    intent_ms: float = 0.0
     pii_scan_ms: float = 0.0
     total_ms: float = 0.0
 
@@ -150,6 +164,7 @@ class ScoreBreakdown(BaseModel):
     static_rules_score: int = 0
     threat_memory_score: int = 0
     semantic_score: int = 0
+    intent_score: int = 0
     script_policy_score: int = 0
     hidden_content_score: int = 0
     pii_risk_score: int = 0
@@ -175,6 +190,8 @@ class InspectionResult(BaseModel):
     matched_patterns: list[MatchedMemoryPattern] = Field(default_factory=list)
     semantic_match: SemanticMatch | None = None
     semantic_status: str = "off"  # ok | skipped (already blocked) | off (policy) | loading | unavailable
+    intent_assessment: IntentAssessment | None = None
+    intent_status: str = "off"  # same values as semantic_status
     scripts_detected: dict[str, int] = Field(default_factory=dict)
     unexpected_scripts: list[str] = Field(default_factory=list)
     pii_findings: list[PIIFinding] = Field(default_factory=list)
