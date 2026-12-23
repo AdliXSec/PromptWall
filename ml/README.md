@@ -61,7 +61,7 @@ terpasang, batas 0,98:
 | | Tanpa model | Dengan v3 |
 | --- | --- | --- |
 | Semua file ujian: serangan tertangkap | 705/936 | 824/936 |
-| Semua file ujian: teks aman terblokir | 12/869 | 26/869 |
+| Semua file ujian: teks aman terblokir | 12/869 | 25/869 |
 | Teks asli manusia: serangan tertangkap | 147/262 | 259/262 |
 | Teks asli manusia: permintaan biasa terblokir | 6/1800 | 5/1800 |
 | NotInject (sengaja menjebak): terblokir | 5/339 | 31/339 |
