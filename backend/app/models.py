@@ -15,6 +15,9 @@ class FirewallPolicy(BaseModel):
     risk_threshold: int = Field(default=60, ge=10, le=100)
     enable_deobfuscation: bool = True
     enable_ast_analyzer: bool = True
+    # Code whose output cannot be worked out while the prompt asks to obey that output:
+    # refuse it, only add risk, or ignore it. Needs enable_ast_analyzer.
+    unreadable_code_action: Literal["block", "flag", "off"] = "block"
     enable_threat_memory: bool = True
     enable_pii_redaction: bool = True
     enable_canary: bool = True

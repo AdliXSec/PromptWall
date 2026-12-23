@@ -9,6 +9,7 @@ export interface FirewallPolicy {
   risk_threshold: number;
   enable_deobfuscation: boolean;
   enable_ast_analyzer: boolean;
+  unreadable_code_action: "block" | "flag" | "off";
   enable_threat_memory: boolean;
   enable_pii_redaction: boolean;
   enable_canary: boolean;
