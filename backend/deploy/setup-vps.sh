@@ -74,7 +74,7 @@ else
   ssh-keygen -q -t ed25519 -N '' -C promptwall-github-actions -f "$TMP/key"
   # "restrict" + "command": this key can start a deployment and nothing else.
   printf 'restrict,command="bash %s" %s\n' "$ROOT/backend/deploy/deploy.sh" "$(cat "$TMP/key.pub")" >> ~/.ssh/authorized_keys
-  echo "Add these on GitHub: Settings > Secrets and variables > Actions."
+  echo "Add these on GitHub: Settings > Environments > deploy."
   echo
   echo "Variable VPS_HOST:  $IP"
   echo "Variable VPS_USER:  $USER"
