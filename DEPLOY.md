@@ -66,7 +66,8 @@ langkah 3.
 
 Setelah itu, setiap perubahan `backend/` yang masuk ke `main` akan dites di SQLite dan PostgreSQL, lalu dipasang.
 Kalau tes gagal, tidak ada yang dipasang. Kalau versi baru tidak mau jalan, VPS kembali ke versi sebelumnya dan
-GitHub menandainya gagal. Untuk memasang tanpa perubahan kode: tab **Actions > Backend > Run workflow**.
+GitHub menandainya gagal. Log backend tidak ditampilkan di GitHub karena repo ini publik; lihat di VPS dengan
+`cat ~/promptwall-logs/last-failure.log`. Untuk memasang tanpa perubahan kode: tab **Actions > Backend > Run workflow**.
 
 Kunci GitHub itu hanya bisa menjalankan `deploy.sh` untuk commit yang ada di `main`. Ia tidak bisa membuka terminal.
 
