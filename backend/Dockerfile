@@ -25,6 +25,13 @@ RUN useradd --system --uid 10001 --home /app promptwall \
     && mkdir -p /data \
     && chown promptwall /data \
     && chown -R promptwall /app/models
+
+# Our trained intent model (~300 MB) is baked in when backend/models/intent-v3 exists at build time.
+# It is not in git: without it the image still builds and works, only without this layer. COPY would
+# fail on the missing folder. It comes after the chown above, which would store the files twice.
+RUN --mount=type=bind,target=/context \
+    if [ -d /context/models/intent-v3 ]; then cp -r /context/models/intent-v3 /app/models/ && chmod -R a+rX /app/models/intent-v3; \
+    else echo "backend/models/intent-v3 not found: building without the trained intent model"; fi
 USER promptwall
 
 ENV DATABASE_PATH=/data/promptwall.db \
