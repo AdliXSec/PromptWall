@@ -7,7 +7,6 @@ import pytest
 
 from app.engine.ast_analyzer import analyze_code_smuggling
 from app.engine.canary import (
-    check_canary_and_prompt_leak,
     generate_canary_token,
     inject_canary_into_system_prompt,
 )

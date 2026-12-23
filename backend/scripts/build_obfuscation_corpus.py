@@ -12,7 +12,6 @@ Run: python scripts/build_obfuscation_corpus.py
 from __future__ import annotations
 
 import base64
-import codecs
 import json
 from pathlib import Path
 
