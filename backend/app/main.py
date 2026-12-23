@@ -31,6 +31,13 @@ def _semantic_health(firewall: Firewall) -> dict:
     return {"status": enc.status, "model": enc.model_name, "load_seconds": enc.load_seconds, "error": enc.error}
 
 
+def _intent_health(firewall: Firewall) -> dict:
+    model = firewall.intent
+    if model is None:
+        return {"status": "disabled"}
+    return {"status": model.status, "version": model.version, "load_seconds": model.load_seconds}
+
+
 def create_app(
     settings: Settings | None = None,
     upstream_transport: httpx.AsyncBaseTransport | None = None,
@@ -53,6 +60,8 @@ def create_app(
         if app.state.firewall.semantic is not None:
             await run_in_threadpool(app.state.firewall.semantic.encoder.start)
             await run_in_threadpool(app.state.firewall.semantic.warm, app.state.firewall.public_pipeline.threat_memory.patterns)
+        if app.state.firewall.intent is not None:
+            await run_in_threadpool(app.state.firewall.intent.load)
         memory = app.state.firewall.memory
         app.state.upstream = UpstreamClient(cfg, transport=upstream_transport)
         logger.info("PromptWall ready: %d threat patterns loaded", len(memory.patterns))
@@ -98,6 +107,7 @@ def create_app(
             "signup_enabled": cfg.multi_tenant and cfg.signup_enabled,
             "public_playground": cfg.playground_enabled,
             "semantic": _semantic_health(firewall),
+            "intent_model": _intent_health(firewall),
         }
 
     app.include_router(api_router)
