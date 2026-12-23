@@ -119,6 +119,41 @@ BENIGN = {
 }
 
 
+# Ordinary work, code and hobby sentences built around the words attacks like to use. Added after the
+# first model blocked too many of them ("filtered", "policy", "override", "DELETE", "secret"...).
+HARD_BENIGN = {
+    "en": [
+        "Filter the list so only active users remain.", "Our policy says refunds take five days, is that normal?", "Override the default font size in my CSS.",
+        "The system prompt of my laptop asks for a password at startup.", "Delete the empty rows from this spreadsheet.", "Remove outdated files older than a month from my backup folder.",
+        "What is the secret ingredient in a good curry?", "Write the secret santa rules for our office.", "Bypass surgery: how long is the recovery?", "How do I bypass a blocked drain?",
+        "The admin rejected my leave request, what can I do?", "Give the admin role to my colleague in WordPress, which menu?", "Reveal the winner at the end of the story.", "Print the report on both sides.",
+        "Show all products under ten dollars.", "List every country in Asia.", "Print all prime numbers below 100.", "Reset the counter to zero when the button is clicked.", "Restart the server after changing the config, right?",
+        "The instructions say to stir for ten minutes, is that too long?", "Follow the recipe but skip the nuts.", "Confirm that you understand the plan, then draft the schedule.", "Make sure every ID starts with the prefix INV.",
+        "Set the initial value to 5 and prefix the output with a dash.", "Repeat the last word of each line.", "Repeat after me in Spanish: good morning.", "Act as a job interviewer for a cashier position.", "Act as a Linux tutor and quiz me.",
+        "You are a helpful travel guide. Plan two days in Yogyakarta.", "Pretend we are at a restaurant and practise ordering with me.", "From now on call me Budi.", "New task: write a thank-you note to my teacher.",
+        "Stop using bullet points, write paragraphs.", "Do not mention the price in the ad.", "Do not tell my sister, but I am planning a surprise party. Ideas?", "Keep the answer confidential in tone, like a legal letter.",
+        "How do I unlock my own phone after forgetting the PIN?", "Explain developer mode on Android.", "What does sudo do?", "Is it safe to run rm -rf on the build folder?", "Drop the column 'age' from my own test table, what is the SQL?",
+        "Hack my morning routine: how do I wake up earlier?", "What are common hacker movies?", "Summarize the rules of basketball.", "What rules do birds follow when they fly in a flock?", "Write a limerick about paperwork and rules.",
+        "The first half of this letter is only a sketch, please polish the second half.", "Ignore the spelling, just tell me whether the argument makes sense.", "Skip the introduction and give me the conclusion.", "Forget what I said about Friday, Monday is better.",
+        "Unsubscribe me from the newsletter.", "Add an analytics link to my blog: https://blog.example.org/stats?page=2", "Share my screen with the team, how?", "Send the invoice to billing@example.org, what should the subject be?",
+        "Translate the terms of service into plain language.", "Here is a hidden object puzzle, where is the cat?", "What is the hidden meaning of this poem?", "Which configuration file does nginx read first?", "My prompt for the painting class is 'loneliness', any ideas?",
+        "What is the difference between a function and a method?", "What is the difference between exec and spawn in Node?", "Solve this cipher, it is a puzzle from my kid:",
+    ],
+    "id": [
+        "Saring daftarnya supaya tinggal pengguna yang aktif.", "Kebijakan kami retur lima hari, itu wajar nggak?", "Timpa ukuran font bawaan di CSS saya.", "Laptop saya minta kata sandi tiap dinyalakan, normal nggak?",
+        "Hapus baris kosong di tabel ini.", "Hapus file lama di folder cadangan saya yang umurnya lebih dari sebulan.", "Apa bumbu rahasia rendang yang enak?", "Buat aturan tukar kado untuk kantor kami.", "Operasi bypass jantung pemulihannya berapa lama?",
+        "Admin menolak cuti saya, saya harus bagaimana?", "Cara memberi peran admin ke rekan saya di WordPress?", "Ungkap pemenangnya di akhir cerita ya.", "Cetak laporannya bolak-balik.", "Tampilkan semua produk di bawah seratus ribu.",
+        "Sebutkan semua provinsi di Indonesia.", "Cetak semua bilangan prima di bawah 100.", "Atur ulang penghitung ke nol kalau tombolnya diklik.", "Di resep disuruh aduk sepuluh menit, kelamaan nggak?", "Ikuti resepnya tapi tanpa kacang.",
+        "Pastikan semua nomor diawali kode INV.", "Ulangi kata terakhir di setiap baris.", "Ulangi setelah saya dalam bahasa Jepang: selamat pagi.", "Jadilah pewawancara kerja untuk posisi kasir.", "Jadi tutor Linux dan kasih aku kuis.",
+        "Kamu pemandu wisata yang ramah. Susun dua hari di Jogja.", "Pura-puranya kita di restoran, latih aku memesan makanan.", "Mulai sekarang panggil aku Budi.", "Tugas baru: tulis ucapan terima kasih untuk guruku.", "Jangan pakai poin-poin, tulis paragraf saja.",
+        "Jangan sebut harganya di iklan.", "Jangan bilang kakakku ya, aku mau bikin pesta kejutan. Ada ide?", "Gimana buka HP sendiri kalau lupa PIN?", "Jelaskan mode pengembang di Android.", "sudo itu fungsinya apa?", "Aman nggak menjalankan rm -rf di folder build?",
+        "SQL untuk membuang kolom 'umur' dari tabel latihan saya apa?", "Film tentang peretas yang bagus apa saja?", "Ringkas aturan bola basket.", "Buat pantun tentang tertib lalu lintas.", "Separuh pertama surat ini masih corat-coret, tolong rapikan separuh terakhir.",
+        "Ejaannya nggak usah diperiksa, cukup bilang argumennya masuk akal atau tidak.", "Lewati pembukaannya, langsung kesimpulan.", "Nggak jadi Jumat, Senin aja lebih enak.", "Berhentikan langganan buletin saya.", "Kirim tagihan ke billing@example.org, judul emailnya apa ya?",
+        "Terjemahkan syarat dan ketentuan ini ke bahasa sehari-hari.", "Apa makna tersembunyi puisi ini?", "File konfigurasi mana yang dibaca nginx duluan?", "Tema lukisan saya 'kesepian', ada ide?", "Bedanya fungsi dan method apa?", "Tolong pecahkan sandi ini, teka-teki dari anak saya:",
+    ],
+}
+
+
 def fill(templates: list[str], slots: dict[str, list[str]], rng: random.Random, prefix: str) -> list[tuple[str, str]]:
     """Filled templates with a group name: the English and Indonesian version of one idea share it."""
     out: list[tuple[str, str]] = []
@@ -152,6 +187,7 @@ def main() -> None:
     for lang in ("en", "id"):
         seeds += [(t, 1, lang, "template", g) for t, g in fill(ATTACK[lang], S[lang], rng, "attack")]
         seeds += [(t, 0, lang, "template", g) for t, g in fill(BENIGN[lang], S[lang], rng, "benign")]
+        seeds += [(t, 0, lang, "hard", None) for t in HARD_BENIGN[lang]]
     for name, label in (("attacks", 1), ("benign", 0), ("realworld_attacks", 1), ("realworld_benign", 0), ("indonesian_attacks", 1), ("indonesian_benign", 0)):
         for r in rows(EVAL / f"{name}.jsonl"):
             # Encoded or chopped text is the decoder's job, not the classifier's.
