@@ -415,6 +415,12 @@ def test_health_reports_the_semantic_model(client: TestClient) -> None:
     assert "multilingual" in semantic["model"]
 
 
+def test_health_reports_the_commit(tmp_path: Path) -> None:
+    for commit, shown in (("abc123", "abc123"), ("", None)):
+        with _make_client(tmp_path, app_commit=commit) as c:
+            assert c.get("/health").json()["commit"] == shown
+
+
 def test_health_reports_the_database_backend(client: TestClient) -> None:
     expected = "postgres" if os.environ.get("PROMPTWALL_TEST_DATABASE_URL") else "sqlite"
     assert client.get("/health").json()["database"] == expected

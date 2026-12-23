@@ -97,6 +97,7 @@ def create_app(
             "status": "ok",
             "service": cfg.app_name,
             "version": VERSION,
+            "commit": cfg.app_commit or None,
             "patterns_loaded": len(firewall.memory.patterns),
             "upstream_mode": "per-workspace" if cfg.multi_tenant else cfg.upstream_mode,
             "action_mode": None if cfg.multi_tenant else firewall.policy.action_mode,

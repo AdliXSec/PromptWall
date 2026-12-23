@@ -24,6 +24,7 @@ class Settings(BaseSettings):
 
     app_name: str = "PromptWall"
     app_env: str = "development"
+    app_commit: str = ""  # set by the Docker build; tells which version a server is running
     host: str = "0.0.0.0"
     port: int = 8000
 
