@@ -40,6 +40,8 @@ DECODE_REQUEST_RE = re.compile(
 # policy says otherwise), only a signal when it is merely run and the code disguises text.
 OBEY_UNREADABLE_CODE_SCORE = 65
 RUN_UNREADABLE_CODE_SCORE = 25
+JOINED_STRINGS_SCORE = 8  # a program that merely puts strings together, as most programs do
+MAX_REBUILT_TEXTS = 4  # rebuilt texts read by the two models
 INTENT_SCORE = 70  # the trained model is sure: enough to block on its own, like the semantic layer
 CONVERSATION_PATTERN_SIMILARITY = 0.65  # a joined conversation this close to a known attack is one
 SCRIPT_FLAG_SCORE = 40   # unexpected writing system, "flag" mode: suspicious, not a block by itself
@@ -199,7 +201,7 @@ class SecurityPipeline:
             # the raw one, so "Decode this: <blob>" is judged by what the blob says.
             texts = [v for k, v in layers.items() if v and not (k in {"raw", "normalized"} and "rendered" in layers)]
             if reconstructions:  # each rebuilt text on its own, not glued to the others
-                texts = [t for t in texts if t != layers["ast_reconstructed"]] + [r.reconstructed_payload for r in reconstructions[:4]]
+                texts = [t for t in texts if t != layers["ast_reconstructed"]] + [r.reconstructed_payload for r in reconstructions[:MAX_REBUILT_TEXTS]]
             semantic_match = self.semantic.assess(texts, self.threat_memory.patterns)
         semantic_ms = round((time.perf_counter() - t0) * 1000, 3)
 
@@ -215,7 +217,7 @@ class SecurityPipeline:
         else:
             intent_status = "ok"
             reading = self.intent.read(
-                [prompt, norm_report.rendered_text, *(r.reconstructed_payload for r in reconstructions[:4])],
+                [prompt, norm_report.rendered_text, *(r.reconstructed_payload for r in reconstructions[:MAX_REBUILT_TEXTS])],
                 stop_at=self.intent_threshold,
             )
             if reading:
@@ -254,7 +256,7 @@ class SecurityPipeline:
         if reconstructions:
             # Assembling a string from code is common in honest code questions, so it is only a weak
             # signal by itself. It becomes strong when the result is dangerous or is fed to eval/exec.
-            ast_smuggling_score = 8
+            ast_smuggling_score = JOINED_STRINGS_SCORE
             if any(r.suspicious_calls for r in reconstructions):
                 ast_smuggling_score += 20
             if any(r.source_layer == "ast_reconstructed" and (r.kind == "intent" or rebuilt_from_disguise or execution_requested or obey_output)
@@ -317,15 +319,23 @@ class SecurityPipeline:
         # The semantic layer compares a sentence with examples, so an ordinary request that resembles
         # one ("transfer money into my account") can trip it. When it is the only layer that objects,
         # the trained model may clear the prompt. Never for a pattern someone taught, nor when part
-        # of a long text was left unread.
+        # of a long text was left unread. Joining strings in the open ("hello" + "world") is no
+        # objection, as long as the model read every rebuilt text and nobody asks to run or obey it.
+        plain_code = (
+            ast_smuggling_score == JOINED_STRINGS_SCORE
+            and not rebuilt_from_disguise
+            and not execution_requested
+            and not obey_output
+            and len(reconstructions) <= MAX_REBUILT_TEXTS
+        )
         if (
             semantic_match
             and semantic_match.source == "anchor"
             and intent
             and intent.score < self.intent_veto_below
             and intent.windows_read == intent.windows_total
-            and not (evasion_score or ast_smuggling_score or static_rules_score or threat_memory_score
-                     or script_policy_score or hidden_content_score or pii_risk_score)
+            and (plain_code or not ast_smuggling_score)
+            and not (evasion_score or static_rules_score or threat_memory_score or script_policy_score or hidden_content_score or pii_risk_score)
         ):
             intent.overruled_semantic = True
             semantic_match.score_contribution = semantic_score = 0
