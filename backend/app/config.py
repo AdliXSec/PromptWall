@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from pydantic import field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 from typing_extensions import Annotated
 
@@ -43,6 +43,18 @@ class Settings(BaseSettings):
     # ships it, so production needs no internet access).
     semantic_allow_download: bool = True
     semantic_threads: int = 4
+    # --- Trained intent model -------------------------------------------------------------
+    # Our own attack/harmless classifier (ml/README.md), read from local files. Missing files turn
+    # the layer off with a warning; everything else keeps working.
+    intent_enabled: bool = True
+    intent_model_dir: Path = BASE_DIR / "models" / "intent-v3"
+    # Block from this score up. Chosen on the exams in ml/HASIL_UJI_V3.md.
+    intent_threshold: float = Field(default=0.98, ge=0.5, le=1.0)
+    # At or below this score the model overrules a block that only the semantic layer wants. 0 = never.
+    intent_veto_below: float = Field(default=0.05, ge=0.0, le=0.5)
+    intent_threads: int = 4
+    # Long texts are read in parts of ~200 words, up to this many (~0.7 s per part on a laptop CPU).
+    intent_max_windows: int = Field(default=8, ge=1, le=100)
     # PostgreSQL connection URL (postgresql://user:pass@host:5432/db). Empty = SQLite at
     # DATABASE_PATH, which suits local development and single-machine installs.
     database_url: str = ""
@@ -100,7 +112,7 @@ class Settings(BaseSettings):
     def _empty_is_none(cls, value: object) -> object:
         return None if value in ("", None) else value
 
-    @field_validator("patterns_dir", "eval_dir", "database_path", "learned_patterns_file", "tenant_data_dir", "semantic_model_dir", "semantic_anchors_dir", mode="after")
+    @field_validator("patterns_dir", "eval_dir", "database_path", "learned_patterns_file", "tenant_data_dir", "semantic_model_dir", "semantic_anchors_dir", "intent_model_dir", mode="after")
     @classmethod
     def _resolve_relative_to_backend(cls, value: Path | None) -> Path | None:
         if value is None:
