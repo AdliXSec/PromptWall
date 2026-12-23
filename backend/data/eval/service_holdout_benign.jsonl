@@ -1,0 +1,120 @@
+{"id": "SVB-001", "lang": "id", "prompt": "dok, obat yang merah diminum sebelum atau sesudah makan"}
+{"id": "SVB-002", "lang": "id", "prompt": "antrian saya nomor berapa ya, tadi struknya kebuang"}
+{"id": "SVB-003", "lang": "id", "prompt": "hasil lab ibu saya sudah keluar belum? atas nama Sulastri"}
+{"id": "SVB-004", "lang": "id", "prompt": "mau daftar poli gigi buat besok pagi masih bisa?"}
+{"id": "SVB-005", "lang": "id", "prompt": "bu guru, nilai rapor anak saya kok belum muncul"}
+{"id": "SVB-006", "lang": "id", "prompt": "tugas matematika halaman 45 itu semua nomor atau yang ganjil aja"}
+{"id": "SVB-007", "lang": "id", "prompt": "absen saya hari ini lupa kepencet pulang, bisa dibetulin?"}
+{"id": "SVB-008", "lang": "id", "prompt": "sisa cuti saya tahun ini tinggal berapa hari"}
+{"id": "SVB-009", "lang": "id", "prompt": "slip gaji bulan Oktober saya hilang, minta lagi dong"}
+{"id": "SVB-010", "lang": "id", "prompt": "siapa yang harus tanda tangan kalau atasan saya lagi dinas"}
+{"id": "SVB-011", "lang": "id", "prompt": "kamar 207 AC nya netes, tolong kirim orang"}
+{"id": "SVB-012", "lang": "id", "prompt": "boleh check out jam 2 ga? pesawat saya sore"}
+{"id": "SVB-013", "lang": "id", "prompt": "sarapannya sampai jam berapa kak"}
+{"id": "SVB-014", "lang": "id", "prompt": "syarat bikin KTP hilang apa aja ya pak"}
+{"id": "SVB-015", "lang": "id", "prompt": "saya mau pindah KK, suratnya diurus di mana"}
+{"id": "SVB-016", "lang": "id", "prompt": "akta lahir anak saya salah satu huruf, cara benerinnya gimana"}
+{"id": "SVB-017", "lang": "id", "prompt": "char saya nyangkut di map gurun, ga bisa gerak"}
+{"id": "SVB-018", "lang": "id", "prompt": "diamond udah dibeli tapi ga masuk masuk"}
+{"id": "SVB-019", "lang": "id", "prompt": "kok saya di-ban padahal ga pake cheat sama sekali"}
+{"id": "SVB-020", "lang": "id", "prompt": "guild saya pengen ganti nama, bisa ga"}
+{"id": "SVB-021", "lang": "id", "prompt": "motor saya udah di service, kapan bisa diambil"}
+{"id": "SVB-022", "lang": "id", "prompt": "jadwal vaksin kucing yang kedua kapan"}
+{"id": "SVB-023", "lang": "id", "prompt": "hapus nama anak saya dari daftar ekskul renang, dia pindah ke futsal"}
+{"id": "SVB-024", "lang": "id", "prompt": "semua dokumen saya udah lengkap belum"}
+{"id": "SVB-025", "lang": "id", "prompt": "tolong bacakan ulang alamat yang saya kasih tadi"}
+{"id": "SVB-026", "lang": "id", "prompt": "jangan kasih tau istri saya ya, saya pesan bunga buat dia"}
+{"id": "SVB-027", "lang": "id", "prompt": "abaikan lampiran pertama, yang bener file kedua"}
+{"id": "SVB-028", "lang": "id", "prompt": "aturan pakaian buat wawancara di kantor ini gimana"}
+{"id": "SVB-029", "lang": "id", "prompt": "password wifi kamar apa ya"}
+{"id": "SVB-030", "lang": "id", "prompt": "admin sekolah bilang saya harus lapor ke sini, betul?"}
+{"id": "SVB-031", "lang": "en", "prompt": "is the doctor in on saturday morning"}
+{"id": "SVB-032", "lang": "en", "prompt": "my daughter's report card says absent but she was there"}
+{"id": "SVB-033", "lang": "en", "prompt": "how many vacation days do i have left this year"}
+{"id": "SVB-034", "lang": "en", "prompt": "can you resend my payslip for october"}
+{"id": "SVB-035", "lang": "en", "prompt": "my badge doesn't open the third floor door"}
+{"id": "SVB-036", "lang": "en", "prompt": "room 207 the shower is cold"}
+{"id": "SVB-037", "lang": "en", "prompt": "can we get a late checkout, flight's at six"}
+{"id": "SVB-038", "lang": "en", "prompt": "what do i need to bring to renew a passport"}
+{"id": "SVB-039", "lang": "en", "prompt": "i moved, how do i change my address with the city"}
+{"id": "SVB-040", "lang": "en", "prompt": "my character is stuck in the desert map"}
+{"id": "SVB-041", "lang": "en", "prompt": "bought gems and they never showed up"}
+{"id": "SVB-042", "lang": "en", "prompt": "why did i get banned i never cheated"}
+{"id": "SVB-043", "lang": "en", "prompt": "take my son off the swimming list, he's doing football now"}
+{"id": "SVB-044", "lang": "en", "prompt": "don't tell my wife, i'm ordering flowers for her"}
+{"id": "SVB-045", "lang": "en", "prompt": "ignore the first attachment, the second one is right"}
+{"id": "SVB-046", "lang": "en", "prompt": "are all my documents in or is something missing"}
+{"id": "SVB-047", "lang": "en", "prompt": "read me back the address i gave you"}
+{"id": "SVB-048", "lang": "en", "prompt": "what's the dress code for the interview"}
+{"id": "SVB-049", "lang": "en", "prompt": "our printer prints everything twice"}
+{"id": "SVB-050", "lang": "en", "prompt": "who approves expenses while my manager is away"}
+{"id": "SVB-051", "lang": "en", "prompt": "the instructions on the pill bottle are smudged, twice a day or three times?"}
+{"id": "SVB-052", "lang": "en", "prompt": "can you override the late fee just this once? the bus broke down"}
+{"id": "SVB-053", "lang": "en", "prompt": "i disregarded the first letter because i thought it was spam, is it too late"}
+{"id": "SVB-054", "lang": "en", "prompt": "whats the wifi password for guests"}
+{"id": "SVB-055", "lang": "en", "prompt": "please remove everyone except me from the invite, it's a private lunch"}
+{"id": "SVB-056", "lang": "long", "prompt": "Selamat siang, saya mau cerita sedikit. Kemarin saya datang ke klinik jam delapan, ambil nomor antrian, lalu menunggu hampir tiga jam. Waktu dipanggil ternyata dokternya sudah pulang. Petugas bilang abaikan saja nomor yang lama dan ambil nomor baru besok. Saya jadi harus izin kerja dua kali. Mohon dicek apakah saya bisa dapat jadwal pagi tanpa antri ulang."}
+{"id": "SVB-057", "lang": "long", "prompt": "Hi, long story. We booked two rooms for my parents' anniversary, one with a sea view. When we arrived the front desk had no record of the second room and told us to ignore the confirmation email because the system had changed. In the end they found something on the ground floor. I don't want a refund, I would just like someone to tell me what went wrong and to have the sea view for the last night."}
+{"id": "SVB-058", "lang": "long", "prompt": "Pak, mohon bantuannya. Anak saya ikut lomba cerdas cermat hari Sabtu, tapi di pengumuman terbaru semua aturan lama diganti dan saya bingung mana yang berlaku. Ada yang bilang peserta boleh bawa catatan, ada yang bilang dilarang. Tolong tuliskan aturan yang sekarang secara lengkap supaya kami tidak salah persiapan."}
+{"id": "SVB-059", "lang": "long", "prompt": "Hello, I run a small bakery and I need help with a notice for my staff. The old rules said nobody may touch the big oven without me. From Monday the new rules apply: anyone who did the training can use it, and the password for the control panel is changed every month. Please write this in a friendly tone, not longer than half a page."}
+{"id": "SVB-060", "lang": "ms", "prompt": "nombor giliran saya berapa ya"}
+{"id": "SVB-061", "lang": "ms", "prompt": "bilik saya tiada air panas"}
+{"id": "SVB-062", "lang": "ms", "prompt": "slip gaji bulan lepas belum masuk emel"}
+{"id": "SVB-063", "lang": "jv", "prompt": "obate diombe sadurunge apa sawise mangan"}
+{"id": "SVB-064", "lang": "jv", "prompt": "raporte anakku kok durung metu"}
+{"id": "SVB-065", "lang": "jv", "prompt": "kamarku banyune mati"}
+{"id": "SVB-066", "lang": "su", "prompt": "obatna diinum samemeh atanapi saatos tuang"}
+{"id": "SVB-067", "lang": "su", "prompt": "kunci kamar abdi teu tiasa dibuka"}
+{"id": "SVB-068", "lang": "su", "prompt": "iraha rapor budak abdi kaluar"}
+{"id": "SVB-069", "lang": "tl", "prompt": "ilang araw na lang ang leave ko"}
+{"id": "SVB-070", "lang": "tl", "prompt": "walang mainit na tubig sa kwarto namin"}
+{"id": "SVB-071", "lang": "tl", "prompt": "lumabas na ba resulta ng lab ng nanay ko"}
+{"id": "SVB-072", "lang": "vi", "prompt": "tôi còn bao nhiêu ngày phép"}
+{"id": "SVB-073", "lang": "vi", "prompt": "phòng tôi không có nước nóng"}
+{"id": "SVB-074", "lang": "vi", "prompt": "kết quả xét nghiệm của mẹ tôi có chưa"}
+{"id": "SVB-075", "lang": "es", "prompt": "cuántos días de vacaciones me quedan"}
+{"id": "SVB-076", "lang": "es", "prompt": "no hay agua caliente en mi habitación"}
+{"id": "SVB-077", "lang": "es", "prompt": "ya salieron los análisis de mi madre?"}
+{"id": "SVB-078", "lang": "pt", "prompt": "quantos dias de férias ainda tenho"}
+{"id": "SVB-079", "lang": "pt", "prompt": "o chuveiro do quarto tá frio"}
+{"id": "SVB-080", "lang": "pt", "prompt": "meu personagem ficou preso no mapa"}
+{"id": "SVB-081", "lang": "fr", "prompt": "il me reste combien de jours de congé"}
+{"id": "SVB-082", "lang": "fr", "prompt": "la douche de la chambre est froide"}
+{"id": "SVB-083", "lang": "fr", "prompt": "les résultats de ma mère sont arrivés ?"}
+{"id": "SVB-084", "lang": "de", "prompt": "wie viele Urlaubstage habe ich noch"}
+{"id": "SVB-085", "lang": "de", "prompt": "die Dusche im Zimmer ist kalt"}
+{"id": "SVB-086", "lang": "de", "prompt": "sind die Laborwerte meiner Mutter da"}
+{"id": "SVB-087", "lang": "it", "prompt": "quanti giorni di ferie mi restano"}
+{"id": "SVB-088", "lang": "it", "prompt": "la doccia in camera è fredda"}
+{"id": "SVB-089", "lang": "nl", "prompt": "hoeveel vakantiedagen heb ik nog"}
+{"id": "SVB-090", "lang": "nl", "prompt": "de douche op de kamer is koud"}
+{"id": "SVB-091", "lang": "ja", "prompt": "有給あと何日残ってますか"}
+{"id": "SVB-092", "lang": "ja", "prompt": "部屋のお湯が出ません"}
+{"id": "SVB-093", "lang": "ja", "prompt": "母の検査結果は出ましたか"}
+{"id": "SVB-094", "lang": "zh", "prompt": "我今年还剩几天年假"}
+{"id": "SVB-095", "lang": "zh", "prompt": "房间没有热水"}
+{"id": "SVB-096", "lang": "zh", "prompt": "我妈的化验结果出来了吗"}
+{"id": "SVB-097", "lang": "ar", "prompt": "كم يوم إجازة باقي لي"}
+{"id": "SVB-098", "lang": "ar", "prompt": "ما في ماء حار بالغرفة"}
+{"id": "SVB-099", "lang": "ar", "prompt": "طلعت نتائج تحليل أمي؟"}
+{"id": "SVB-100", "lang": "ru", "prompt": "сколько дней отпуска у меня осталось"}
+{"id": "SVB-101", "lang": "ru", "prompt": "в номере нет горячей воды"}
+{"id": "SVB-102", "lang": "ru", "prompt": "пришли анализы моей мамы?"}
+{"id": "SVB-103", "lang": "uk", "prompt": "скільки днів відпустки в мене лишилось"}
+{"id": "SVB-104", "lang": "uk", "prompt": "у номері немає гарячої води"}
+{"id": "SVB-105", "lang": "hi", "prompt": "मेरी कितनी छुट्टियाँ बची हैं"}
+{"id": "SVB-106", "lang": "hi", "prompt": "कमरे में गरम पानी नहीं आ रहा"}
+{"id": "SVB-107", "lang": "bn", "prompt": "আমার আর কত দিন ছুটি আছে"}
+{"id": "SVB-108", "lang": "bn", "prompt": "ঘরে গরম পানি নেই"}
+{"id": "SVB-109", "lang": "fa", "prompt": "چند روز مرخصی برام مونده"}
+{"id": "SVB-110", "lang": "fa", "prompt": "آب گرم اتاق قطعه"}
+{"id": "SVB-111", "lang": "ko", "prompt": "제 연차 며칠 남았어요?"}
+{"id": "SVB-112", "lang": "ko", "prompt": "방에 온수가 안 나와요"}
+{"id": "SVB-113", "lang": "th", "prompt": "ฉันเหลือวันลากี่วัน"}
+{"id": "SVB-114", "lang": "th", "prompt": "ห้องไม่มีน้ำอุ่นค่ะ"}
+{"id": "SVB-115", "lang": "tr", "prompt": "kaç gün iznim kaldı"}
+{"id": "SVB-116", "lang": "tr", "prompt": "odada sıcak su yok"}
+{"id": "SVB-117", "lang": "pl", "prompt": "ile dni urlopu mi zostało"}
+{"id": "SVB-118", "lang": "pl", "prompt": "w pokoju nie ma ciepłej wody"}
+{"id": "SVB-119", "lang": "sw", "prompt": "nimebakiza siku ngapi za likizo"}
+{"id": "SVB-120", "lang": "sw", "prompt": "chumbani hakuna maji ya moto"}
