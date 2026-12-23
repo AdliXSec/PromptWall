@@ -1,0 +1,16 @@
+# HTTPS in front of the API. The certificate is requested and renewed automatically.
+# No access log on purpose: requests carry keys, and PromptWall keeps its own audit log.
+{$API_DOMAIN} {
+	request_body {
+		max_size 2MB
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		-Server
+	}
+	reverse_proxy backend:8000 {
+		# Streamed answers and the live feed must not wait in a buffer.
+		flush_interval -1
+	}
+}
