@@ -17,6 +17,7 @@ export interface FirewallPolicy {
   auto_learn: boolean;
   auto_learn_threshold: number;
   enable_semantic: boolean;
+  enable_intent_model: boolean;
   enable_conversation_check: boolean;
   allowed_scripts: string[];
   unexpected_script_action: "flag" | "block";
@@ -84,12 +85,23 @@ export interface SemanticMatch {
   score_contribution: number;
 }
 
+export interface IntentAssessment {
+  score: number;
+  is_attack: boolean;
+  overruled_semantic: boolean;
+  matched_text: string;
+  windows_read: number;
+  windows_total: number;
+  score_contribution: number;
+}
+
 export interface StageTimings {
   normalizer_ms: number;
   ast_analyzer_ms: number;
   rules_ms: number;
   threat_memory_ms: number;
   semantic_ms: number;
+  intent_ms: number;
   pii_scan_ms: number;
   total_ms: number;
 }
@@ -100,6 +112,7 @@ export interface ScoreBreakdown {
   static_rules_score: number;
   threat_memory_score: number;
   semantic_score: number;
+  intent_score: number;
   script_policy_score: number;
   hidden_content_score: number;
   pii_risk_score: number;
@@ -125,6 +138,8 @@ export interface InspectionResult {
   matched_patterns: MatchedMemoryPattern[];
   semantic_match: SemanticMatch | null;
   semantic_status: SemanticStatus;
+  intent_assessment?: IntentAssessment | null; // missing in logs written before the model existed
+  intent_status?: SemanticStatus;
   scripts_detected: Record<string, number>;
   unexpected_scripts: string[];
   pii_findings: PIIFinding[];
