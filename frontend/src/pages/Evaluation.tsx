@@ -102,7 +102,7 @@ export function Evaluation() {
               <div className="grid gap-4 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
                 <Card tone="deep" i={0} bodyClassName="p-5">
                   <h2 className="mb-3 text-[15px] font-semibold">Detection quality</h2>
-                  <Gauge value={qualityScore(report)} label="Detection quality" caption="balance of detection and false positives" />
+                  <Gauge value={qualityScore(report)} label="Detection quality" caption="quality score, out of 100" />
                   <p className="mt-4 text-[12.5px] text-pw-muted">At threshold {report.risk_threshold}. 100 means every attack blocked and no legitimate prompt blocked.</p>
                 </Card>
                 <div className="grid grid-cols-2 gap-4 max-sm:gap-2.5">

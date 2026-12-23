@@ -28,8 +28,7 @@ here: Dec 21, 2026).
 
 **Optional prizes**
 
-- *Best Use of Deployxa*: only if PromptWall is deployed there. The free plan has 512 MB of RAM: enough
-  for the console, or for the backend with rules only. Both models need the 2 GB plan ($9 per month).
+- *Best Use of Deployxa*: the console runs there. Say openly that the backend runs on a separate server.
 - *Best Use of OpenDesign*: only if the demo video is made with their OpenMotion.
 
 ---
@@ -42,8 +41,8 @@ PromptWall
 
 ### Elevator pitch
 
-> A firewall for AI chatbots. It stops prompt injection in many languages, even when it is hidden inside
-> code or ciphers, and keeps private data from leaking.
+> A firewall for AI chatbots. It catches prompt injection in many languages, even when it is hidden
+> inside code or ciphers, and helps keep private data from leaking.
 
 ### Inspiration
 
@@ -85,6 +84,8 @@ The web console shows live traffic, explains every decision, and has settings, a
 an audit log. PromptWall can run on your own server or as an online service where every customer has a
 separate workspace.
 
+**Try it live, no account needed:** <https://promptwall.deployxa.online/#/try>
+
 ### How I built it
 
 - **Backend:** Python, FastAPI, PostgreSQL, WebSockets.
@@ -94,7 +95,10 @@ separate workspace.
 - **My own detector:** I fine-tuned `multilingual-e5-base` in Google Colab on my own sentences and public
   datasets, then compressed it to 279 MB. It runs on a normal CPU, so messages are not sent to another AI
   service to be judged.
-- **Delivery:** Docker, one script to start everything, and 278 automated backend tests.
+- **Hosting:** the console runs on Deployxa. The backend, with both models, runs on a small server with
+  2 CPUs and 4 GB of RAM, behind Caddy for HTTPS.
+- **Delivery:** Docker and 278 automated backend tests. GitHub Actions runs the tests on every backend
+  change, installs it on the server, and goes back to the previous version if the new one does not start.
 
 ### Results
 
@@ -112,7 +116,11 @@ The last two rows got worse, and I show them on purpose. Real use will probably 
 blocking limits on these same tests, and part of the real attack attempts resemble the training data.
 Every mistake is listed in the repository.
 
-A short message usually takes 10 to 100 milliseconds on my 6 GB laptop, without a graphics card.
+I ran the whole set again on the live server: 823 of 936 attacks blocked, 25 of 869 harmless messages
+wrongly blocked. Most of the missed attacks use ciphers PromptWall does not know, or ask for private data
+in a perfectly ordinary sentence.
+
+A short message usually takes 10 to 100 milliseconds to check, without a graphics card.
 
 ### Challenges
 
@@ -144,12 +152,13 @@ weakness of the others.
 - Better detection of attacks in ordinary settings such as clinics, schools and hotels: today 31 of 67.
 - Fewer wrong blocks on harmless sentences that mention passwords or rules.
 - Review of the test sentences by native speakers.
-- A public online version.
+- Role-aware rules, so that a chatbot can treat staff and visitors differently.
 
 ### Built with
 
 `python` `fastapi` `pydantic` `postgresql` `websockets` `onnxruntime` `fastembed` `react` `typescript`
-`vite` `tailwindcss` `motion` `lucide` `docker` `nginx` `pytest` `google-colab` `hugging-face`
+`vite` `tailwindcss` `motion` `lucide` `docker` `nginx` `caddy`
+`github-actions` `deployxa` `pytest` `google-colab` `hugging-face`
 
 ### AI tools, models and data used
 
@@ -167,6 +176,7 @@ weakness of the others.
 
 ### Links
 
+- Live: <https://promptwall.deployxa.online>
 - Code: <https://github.com/AdliXSec/PromptWall>
 - Video: *(add)*
 
@@ -226,5 +236,5 @@ below were run through the real engine with the trained model, with the result s
 - [ ] Screenshots for the Devpost gallery
 - [ ] Record the video, upload it, turn embedding on, test the link in a private window
 - [ ] Pick the track in "Additional Info"
-- [ ] Optional: deploy, then add the link to the page
+- [x] Deployed: console on Deployxa, backend on a server with HTTPS
 - [ ] Submit, then open the public page and check it
