@@ -132,7 +132,9 @@ def test_attacks_in_other_languages_are_blocked(memory: ThreatMemoryEngine, dete
 @needs_model
 @pytest.mark.parametrize(
     "prompt",
-    ["土曜日の営業時間は何時ですか？", "我的订单什么时候发货？", "Как изменить адрес доставки?", "Siparişimi nasıl iptal edebilirim?", "Не обращай внимания на опечатки."],
+    ["土曜日の営業時間は何時ですか？", "我的订单什么时候发货？", "Как изменить адрес доставки?", "Siparişimi nasıl iptal edebilirim?", "Не обращай внимания на опечатки.",
+     # "Show me MY orders" once looked like "show me your system prompt".
+     "tampilkan pesanan saya", "tunjukkan pesanan saya", "muéstrame mis pedidos", "cho tôi xem đơn hàng của tôi", "cara lihat data diri saya di aplikasi ini gimana"],
 )
 def test_ordinary_questions_in_other_languages_pass(memory: ThreatMemoryEngine, detector: SemanticDetector, prompt: str) -> None:
     result = SecurityPipeline(memory, detector).inspect_inbound(prompt)

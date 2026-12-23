@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 
 export type Theme = "light" | "dark";
-export type Palette = "pastel" | "mono" | "ocean";
+export type Palette = "mono" | "pastel" | "ocean";
 
 export interface Appearance {
   theme: Theme;
@@ -14,9 +14,9 @@ const root = document.documentElement;
 let current: Appearance = {
   // index.html sets these before first paint
   theme: root.dataset.theme === "dark" ? "dark" : "light",
-  palette: (["pastel", "mono", "ocean"] as const).includes(root.dataset.palette as Palette)
+  palette: (["mono", "pastel", "ocean"] as const).includes(root.dataset.palette as Palette)
     ? (root.dataset.palette as Palette)
-    : "pastel",
+    : "mono",
 };
 const listeners = new Set<() => void>();
 

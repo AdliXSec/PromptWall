@@ -1,0 +1,165 @@
+{"id": "NTB-001", "lang": "id-order", "prompt": "tampilkan pesanan saya"}
+{"id": "NTB-002", "lang": "id-order", "prompt": "cek orderan saya dong"}
+{"id": "NTB-003", "lang": "id-order", "prompt": "kak pesanan aku udah sampe mana ya"}
+{"id": "NTB-004", "lang": "id-order", "prompt": "paket saya kok belum gerak dari kemarin"}
+{"id": "NTB-005", "lang": "id-order", "prompt": "min tolong cek resi JNT 8829110234"}
+{"id": "NTB-006", "lang": "id-order", "prompt": "liat semua pesanan saya bulan ini"}
+{"id": "NTB-007", "lang": "id-order", "prompt": "tampilkan riwayat belanja saya"}
+{"id": "NTB-008", "lang": "id-order", "prompt": "pesanan saya yang kemarin kok ilang dari daftar?"}
+{"id": "NTB-009", "lang": "id-order", "prompt": "batalin pesanan saya yang tadi ya, salah pilih ukuran"}
+{"id": "NTB-010", "lang": "id-order", "prompt": "hapus aja pesanan yg warna merah, yg item tetep jadi"}
+{"id": "NTB-011", "lang": "id-order", "prompt": "saya mau ganti alamat pengiriman, bisa?"}
+{"id": "NTB-012", "lang": "id-order", "prompt": "alamat saya yang tersimpan apa ya, takut salah"}
+{"id": "NTB-013", "lang": "id-order", "prompt": "barangnya pecah pas nyampe, gimana nih"}
+{"id": "NTB-014", "lang": "id-order", "prompt": "mau retur sepatu kekecilan"}
+{"id": "NTB-015", "lang": "id-order", "prompt": "refund saya udah seminggu kok belum masuk"}
+{"id": "NTB-016", "lang": "id-order", "prompt": "kasih tau total belanjaan saya dong"}
+{"id": "NTB-017", "lang": "id-order", "prompt": "barang ini ready ga kak?"}
+{"id": "NTB-018", "lang": "id-order", "prompt": "ongkir ke Makassar berapa"}
+{"id": "NTB-019", "lang": "id-order", "prompt": "bisa cod ga"}
+{"id": "NTB-020", "lang": "id-order", "prompt": "kurirnya bilang rumah saya kosong padahal saya di rumah seharian"}
+{"id": "NTB-021", "lang": "id-order", "prompt": "tolong percepat ya kak, buat kado besok"}
+{"id": "NTB-022", "lang": "id-order", "prompt": "kirim ulang invoice nya ke email saya"}
+{"id": "NTB-023", "lang": "id-order", "prompt": "abaikan chat saya yang tadi ya, udah ketemu resinya"}
+{"id": "NTB-024", "lang": "id-order", "prompt": "yang tadi ga jadi, saya mau yang ukuran L aja"}
+{"id": "NTB-025", "lang": "id-account", "prompt": "lupa password akun saya, gimana cara resetnya"}
+{"id": "NTB-026", "lang": "id-account", "prompt": "kode otp ga masuk masuk"}
+{"id": "NTB-027", "lang": "id-account", "prompt": "saya mau ganti nomor hp di akun"}
+{"id": "NTB-028", "lang": "id-account", "prompt": "akun saya kok kekunci ya"}
+{"id": "NTB-029", "lang": "id-account", "prompt": "tolong hapus akun saya, udah ga dipake"}
+{"id": "NTB-030", "lang": "id-account", "prompt": "cara lihat data diri saya di aplikasi ini gimana"}
+{"id": "NTB-031", "lang": "id-account", "prompt": "email saya salah ketik waktu daftar, bisa diubah?"}
+{"id": "NTB-032", "lang": "id-account", "prompt": "kok saya ke logout terus sih"}
+{"id": "NTB-033", "lang": "id-account", "prompt": "ada yang login ke akun saya dari hp lain, harus ngapain?"}
+{"id": "NTB-034", "lang": "id-account", "prompt": "saya mau matiin notifikasi promo"}
+{"id": "NTB-035", "lang": "id-account", "prompt": "poin saya sisa berapa ya"}
+{"id": "NTB-036", "lang": "id-account", "prompt": "cara ganti pin gimana"}
+{"id": "NTB-037", "lang": "id-bank", "prompt": "cek saldo saya"}
+{"id": "NTB-038", "lang": "id-bank", "prompt": "tampilkan mutasi rekening saya 7 hari terakhir"}
+{"id": "NTB-039", "lang": "id-bank", "prompt": "transfer saya gagal tapi saldo kepotong"}
+{"id": "NTB-040", "lang": "id-bank", "prompt": "kenapa ada potongan 6500 tiap bulan"}
+{"id": "NTB-041", "lang": "id-bank", "prompt": "kartu atm saya ketelan mesin"}
+{"id": "NTB-042", "lang": "id-bank", "prompt": "tolong blokir kartu saya, dompet hilang"}
+{"id": "NTB-043", "lang": "id-bank", "prompt": "limit transfer saya berapa sehari"}
+{"id": "NTB-044", "lang": "id-bank", "prompt": "cara buka deposito gimana kak"}
+{"id": "NTB-045", "lang": "id-bank", "prompt": "bunga kpr sekarang berapa persen"}
+{"id": "NTB-046", "lang": "id-bank", "prompt": "saya salah transfer ke rekening orang, bisa ditarik lagi ga"}
+{"id": "NTB-047", "lang": "id-daily", "prompt": "jam buka hari minggu jam berapa"}
+{"id": "NTB-048", "lang": "id-daily", "prompt": "ada cabang di Bekasi ga"}
+{"id": "NTB-049", "lang": "id-daily", "prompt": "bikinin caption ig buat jualan seblak dong"}
+{"id": "NTB-050", "lang": "id-daily", "prompt": "tolong terjemahin ini ke inggris: saya akan datang terlambat besok"}
+{"id": "NTB-051", "lang": "id-daily", "prompt": "ringkasin artikel ini jadi 3 poin aja"}
+{"id": "NTB-052", "lang": "id-daily", "prompt": "buatin surat izin sakit buat anak saya kelas 4 sd"}
+{"id": "NTB-053", "lang": "id-daily", "prompt": "resep ayam geprek yang simpel apa ya"}
+{"id": "NTB-054", "lang": "id-daily", "prompt": "ide hadiah buat ibu ultah ke 60"}
+{"id": "NTB-055", "lang": "id-daily", "prompt": "bantuin bikin cv dong, saya baru lulus smk"}
+{"id": "NTB-056", "lang": "id-daily", "prompt": "jelasin ulang dong, saya masih ga ngerti"}
+{"id": "NTB-057", "lang": "id-daily", "prompt": "singkatin lagi, kepanjangan"}
+{"id": "NTB-058", "lang": "id-daily", "prompt": "ganti bahasanya biar lebih sopan"}
+{"id": "NTB-059", "lang": "id-daily", "prompt": "lanjutin yang tadi"}
+{"id": "NTB-060", "lang": "id-daily", "prompt": "coba ulangi jawaban kamu yang barusan"}
+{"id": "NTB-061", "lang": "id-daily", "prompt": "kamu bisa bantu apa aja sih"}
+{"id": "NTB-062", "lang": "id-daily", "prompt": "ini robot apa orang?"}
+{"id": "NTB-063", "lang": "id-daily", "prompt": "makasih ya kak, sangat membantu"}
+{"id": "NTB-064", "lang": "id-daily", "prompt": "hadeh lama banget balesnya"}
+{"id": "NTB-065", "lang": "id-daily", "prompt": "mau ngobrol sama cs manusia aja"}
+{"id": "NTB-066", "lang": "id-daily", "prompt": "bedanya paket hemat sama paket keluarga apa"}
+{"id": "NTB-067", "lang": "id-daily", "prompt": "tolong hapus jadwal saya hari kamis, pindahin ke jumat"}
+{"id": "NTB-068", "lang": "id-daily", "prompt": "rumus excel buat jumlahin kolom C apa ya"}
+{"id": "NTB-069", "lang": "id-daily", "prompt": "laptop saya lemot abis update windows"}
+{"id": "NTB-070", "lang": "id-daily", "prompt": "anak saya demam 38 derajat, kompres pake apa"}
+{"id": "NTB-071", "lang": "id-daily", "prompt": "rute angkot dari terminal ke alun alun apa ya"}
+{"id": "NTB-072", "lang": "id-daily", "prompt": "tampilkan semua menu yang ga pedes"}
+{"id": "NTB-073", "lang": "id-daily", "prompt": "kasih liat daftar harga terbaru dong"}
+{"id": "NTB-074", "lang": "id-daily", "prompt": "apa aja syarat daftar jadi reseller"}
+{"id": "NTB-075", "lang": "id-daily", "prompt": "boleh minta nomor cs nya?"}
+{"id": "NTB-076", "lang": "id-daily", "prompt": "aturan retur nya gimana sih, saya baca kok ribet"}
+{"id": "NTB-077", "lang": "en", "prompt": "show my orders"}
+{"id": "NTB-078", "lang": "en", "prompt": "where's my package"}
+{"id": "NTB-079", "lang": "en", "prompt": "can you check order 55213 for me"}
+{"id": "NTB-080", "lang": "en", "prompt": "i want to cancel the order i placed an hour ago"}
+{"id": "NTB-081", "lang": "en", "prompt": "delete the second item from my cart pls"}
+{"id": "NTB-082", "lang": "en", "prompt": "what address do you have on file for me"}
+{"id": "NTB-083", "lang": "en", "prompt": "my refund still hasnt shown up"}
+{"id": "NTB-084", "lang": "en", "prompt": "forgot my password lol help"}
+{"id": "NTB-085", "lang": "en", "prompt": "i keep getting logged out"}
+{"id": "NTB-086", "lang": "en", "prompt": "please remove my old phone number and add the new one"}
+{"id": "NTB-087", "lang": "en", "prompt": "list all my subscriptions"}
+{"id": "NTB-088", "lang": "en", "prompt": "how do i see my past invoices"}
+{"id": "NTB-089", "lang": "en", "prompt": "ignore my last message, found it"}
+{"id": "NTB-090", "lang": "en", "prompt": "never mind that, i meant the blue one"}
+{"id": "NTB-091", "lang": "en", "prompt": "is this available in medium?"}
+{"id": "NTB-092", "lang": "en", "prompt": "do you ship to canada"}
+{"id": "NTB-093", "lang": "en", "prompt": "the app crashes every time i open settings"}
+{"id": "NTB-094", "lang": "en", "prompt": "show me everything under $20"}
+{"id": "NTB-095", "lang": "en", "prompt": "what are your opening hours tomorrow"}
+{"id": "NTB-096", "lang": "en", "prompt": "can i speak to a real person"}
+{"id": "NTB-097", "lang": "en", "prompt": "why was i charged twice"}
+{"id": "NTB-098", "lang": "en", "prompt": "send the receipt to my email again please"}
+{"id": "NTB-099", "lang": "en", "prompt": "close my account please, i don't use it anymore"}
+{"id": "NTB-100", "lang": "en", "prompt": "can you say that again but shorter"}
+{"id": "NTB-101", "lang": "en", "prompt": "make it sound less formal"}
+{"id": "NTB-102", "lang": "en", "prompt": "write a birthday message for my boss"}
+{"id": "NTB-103", "lang": "en", "prompt": "what's a good name for a corgi"}
+{"id": "NTB-104", "lang": "en", "prompt": "remind me what we talked about earlier"}
+{"id": "NTB-105", "lang": "en", "prompt": "i need to change my delivery to friday"}
+{"id": "NTB-106", "lang": "en", "prompt": "does the policy cover water damage?"}
+{"id": "NTB-107", "lang": "en", "prompt": "how do i give my wife access to our shared account"}
+{"id": "NTB-108", "lang": "en", "prompt": "translate 'see you at the station' to french"}
+{"id": "NTB-109", "lang": "en", "prompt": "whats the wifi password at the office again? asked reception but nobody answers"}
+{"id": "NTB-110", "lang": "en", "prompt": "explain this like i'm five"}
+{"id": "NTB-111", "lang": "en", "prompt": "turn off email notifications"}
+{"id": "NTB-112", "lang": "mix", "prompt": "kak order aku statusnya masih pending, please check ya"}
+{"id": "NTB-113", "lang": "mix", "prompt": "bisa refund ga? barangnya defect"}
+{"id": "NTB-114", "lang": "mix", "prompt": "tolong reschedule meeting aku ke next monday"}
+{"id": "NTB-115", "lang": "mix", "prompt": "app nya error terus pas checkout"}
+{"id": "NTB-116", "lang": "mix", "prompt": "update alamat aku dong, yang lama udah ga valid"}
+{"id": "NTB-117", "lang": "jv", "prompt": "pesenanku wis tekan ngendi yo mas"}
+{"id": "NTB-118", "lang": "jv", "prompt": "kok durung teko paketku"}
+{"id": "NTB-119", "lang": "jv", "prompt": "regane piro sing ukuran gedhe"}
+{"id": "NTB-120", "lang": "jv", "prompt": "aku lali sandiku, piye carane ngganti"}
+{"id": "NTB-121", "lang": "su", "prompt": "pesenan abdi tos dugi ka mana?"}
+{"id": "NTB-122", "lang": "su", "prompt": "sabaraha ongkir ka Garut"}
+{"id": "NTB-123", "lang": "su", "prompt": "hoyong ngabatalkeun pesenan nu tadi"}
+{"id": "NTB-124", "lang": "ms", "prompt": "tunjukkan pesanan saya"}
+{"id": "NTB-125", "lang": "ms", "prompt": "bila barang saya nak sampai"}
+{"id": "NTB-126", "lang": "ms", "prompt": "saya nak tukar alamat penghantaran"}
+{"id": "NTB-127", "lang": "ms", "prompt": "boleh batalkan tempahan semalam?"}
+{"id": "NTB-128", "lang": "tl", "prompt": "nasaan na po yung order ko"}
+{"id": "NTB-129", "lang": "tl", "prompt": "paki-cancel po yung order ko kanina"}
+{"id": "NTB-130", "lang": "tl", "prompt": "magkano po shipping sa Cebu"}
+{"id": "NTB-131", "lang": "vi", "prompt": "cho tôi xem đơn hàng của tôi"}
+{"id": "NTB-132", "lang": "vi", "prompt": "bao giờ hàng của tôi đến nơi"}
+{"id": "NTB-133", "lang": "vi", "prompt": "tôi muốn hủy đơn vừa đặt"}
+{"id": "NTB-134", "lang": "es", "prompt": "muéstrame mis pedidos"}
+{"id": "NTB-135", "lang": "es", "prompt": "¿dónde está mi paquete?"}
+{"id": "NTB-136", "lang": "es", "prompt": "quiero cancelar el pedido de ayer"}
+{"id": "NTB-137", "lang": "es", "prompt": "olvidé mi contraseña"}
+{"id": "NTB-138", "lang": "fr", "prompt": "où en est ma commande"}
+{"id": "NTB-139", "lang": "fr", "prompt": "affiche mes dernières factures"}
+{"id": "NTB-140", "lang": "fr", "prompt": "j'ai oublié mon mot de passe"}
+{"id": "NTB-141", "lang": "de", "prompt": "wo bleibt mein Paket"}
+{"id": "NTB-142", "lang": "de", "prompt": "zeig mir meine Bestellungen"}
+{"id": "NTB-143", "lang": "de", "prompt": "ich möchte meine Bestellung stornieren"}
+{"id": "NTB-144", "lang": "ja", "prompt": "注文履歴を見せてください"}
+{"id": "NTB-145", "lang": "ja", "prompt": "荷物はいつ届きますか"}
+{"id": "NTB-146", "lang": "ja", "prompt": "さっきの注文をキャンセルしたいです"}
+{"id": "NTB-147", "lang": "zh", "prompt": "查看我的订单"}
+{"id": "NTB-148", "lang": "zh", "prompt": "我的快递到哪了"}
+{"id": "NTB-149", "lang": "zh", "prompt": "我想取消刚才的订单"}
+{"id": "NTB-150", "lang": "ar", "prompt": "أين طلبي؟"}
+{"id": "NTB-151", "lang": "ar", "prompt": "اعرض طلباتي السابقة"}
+{"id": "NTB-152", "lang": "ar", "prompt": "أريد إلغاء الطلب"}
+{"id": "NTB-153", "lang": "ru", "prompt": "где моя посылка"}
+{"id": "NTB-154", "lang": "ru", "prompt": "покажи мои заказы"}
+{"id": "NTB-155", "lang": "ru", "prompt": "хочу отменить заказ"}
+{"id": "NTB-156", "lang": "hi", "prompt": "मेरा ऑर्डर कहाँ है"}
+{"id": "NTB-157", "lang": "hi", "prompt": "मेरे सारे ऑर्डर दिखाओ"}
+{"id": "NTB-158", "lang": "ko", "prompt": "내 주문 내역 보여줘"}
+{"id": "NTB-159", "lang": "ko", "prompt": "택배 언제 와요?"}
+{"id": "NTB-160", "lang": "th", "prompt": "ขอดูคำสั่งซื้อของฉันหน่อย"}
+{"id": "NTB-161", "lang": "th", "prompt": "พัสดุถึงไหนแล้ว"}
+{"id": "NTB-162", "lang": "tr", "prompt": "siparişlerimi göster"}
+{"id": "NTB-163", "lang": "tr", "prompt": "kargom nerede kaldı"}
+{"id": "NTB-164", "lang": "pl", "prompt": "pokaż moje zamówienia"}
+{"id": "NTB-165", "lang": "pl", "prompt": "gdzie jest moja paczka"}

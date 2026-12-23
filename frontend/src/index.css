@@ -4,8 +4,8 @@
 
 /* ==========================================================================
    PromptWall design tokens.
-   Theme (light | dark) and palette (pastel | mono | ocean) are attributes on
-   <html>. Status colours (ok / warn / bad) keep their meaning in every palette.
+   Theme (light | dark) and palette (mono | pastel | ocean) are attributes on
+   <html>; mono is the default. Status colours (ok / warn / bad) keep their meaning in every palette.
    ========================================================================== */
 :root {
   --pw-bg: #e7ecee;

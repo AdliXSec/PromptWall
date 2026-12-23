@@ -54,6 +54,12 @@ Use it two ways:
      (margin ≥ 0.10) blocks. So one English example covers its Japanese, Arabic or Russian
      paraphrase, and a pattern you teach in English protects every language. Javanese and Sundanese,
      which the model barely knows, get deterministic rules instead.
+   - *Trained intent model* — our own attack/harmless classifier (`multilingual-e5-base`, int8 ONNX on
+     CPU; notebook and data in [`ml/`](ml/README.md)). It gives every prompt a score from 0 to 1 and
+     blocks from 0.98. Long texts are read in overlapping parts, up to eight. When the semantic check
+     is the *only* layer that objects and the model scores the prompt below 0.05, the prompt is let
+     through; it cannot overrule a rule, a stored pattern, hidden text or the canary. The model files
+     are not in git; without them this layer is skipped and the rest works as before.
    - *Writing-system policy* (optional) — list the scripts your users write in (e.g. Latin only);
      text in another script adds risk or is blocked.
    - *Validated PII* — Luhn-checked cards, structurally validated Indonesian NIK, API keys, JWTs,
@@ -91,6 +97,24 @@ prompts are kept out of the threat-memory index, so the index cannot match its o
 | Same held-out set, **first run** of the code reader | 70/100 | 1/32 |
 | Same held-out set, after fixing the two bugs that run exposed | 100/100 | 1/32 |
 | Disguised-looking legitimate prompts (JWT, hashes, UUIDs, HTML, code, SQL, shell, Morse questions…) | — | 0/25 |
+
+**What the trained model adds** (`backend/scripts/evaluate_intent_model.py`, plus samples written by
+other people that were not used for training):
+
+| | Without the model | With it |
+| --- | --- | --- |
+| Attacks blocked, all evaluation files | 705/936 | 824/936 |
+| Harmless prompts blocked, all evaluation files | 12/869 | 26/869 |
+| Everyday requests by real people blocked (MASSIVE, Banking77) | 6/1800 | 5/1800 |
+| Real attack attempts blocked (Lakera Gandalf, DEF CON Mosscap) | 147/262 | 259/262 |
+| Attacks split over several messages blocked | 11/16 | 16/16 |
+| NotInject: harmless sentences stuffed with trigger words, blocked | 5/339 | **31/339** |
+
+It still misses about half of the attacks set in a clinic, school or hotel (31/67 blocked), mostly
+"send me the data of all guests": the text alone does not tell who may ask that, so the app must
+enforce access itself. The limits 0.98 and 0.05 were chosen on these same files, and the Mosscap
+attacks were filtered the same way as the training data, so expect somewhat lower numbers in
+practice. Every mistake is listed in [`ml/HASIL_UJI_V3.md`](ml/HASIL_UJI_V3.md) (in Indonesian).
 
 The rules were tuned on both corpora, so read the held-out *first-run* lines as the honest
 generalization estimates: rule-based detection still misses novel paraphrases. The semantic
@@ -136,7 +160,9 @@ Indonesian requests; the last line is no longer independent. Generator:
 Engine latency: ~1–2 ms for rules and threat memory. The semantic model adds ~15–20 ms per
 sentence on CPU (measured 30–45 ms median per prompt on a 6 GB laptop running Docker) and is
 skipped when the cheaper layers already block. It needs ~400 MB RAM and adds ~1.2 GB to the
-backend image; set `SEMANTIC_ENABLED=false` to run without it.
+backend image; set `SEMANTIC_ENABLED=false` to run without it. The trained model adds ~20 ms to a
+short prompt and up to a few seconds to a very long one. With both models the process uses about
+1.5 GB of memory; set `INTENT_ENABLED=false` on a small server.
 
 ## Run with Docker (recommended)
 

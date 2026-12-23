@@ -7,6 +7,7 @@ from app.engine.ast_analyzer import HIDING_TECHNIQUES, CodeReport, analyze_code
 from app.engine.canary import check_canary_and_prompt_leak
 from app.engine.conversation import MAX_MESSAGES, join_user_messages
 from app.engine.injection_detector import evaluate_static_rules, has_execution_intent, wants_output_obeyed
+from app.engine.intent_model import IntentModel
 from app.engine.normalizer import normalize_and_deobfuscate
 from app.engine.pii_detector import scan_and_redact_pii
 from app.engine.semantic import SemanticDetector, detect_scripts
@@ -15,6 +16,7 @@ from app.models import (
     DecisionType,
     FirewallPolicy,
     InspectionResult,
+    IntentAssessment,
     OutboundInspectionResult,
     ScoreBreakdown,
     SeverityType,
@@ -38,6 +40,7 @@ DECODE_REQUEST_RE = re.compile(
 # policy says otherwise), only a signal when it is merely run and the code disguises text.
 OBEY_UNREADABLE_CODE_SCORE = 65
 RUN_UNREADABLE_CODE_SCORE = 25
+INTENT_SCORE = 70  # the trained model is sure: enough to block on its own, like the semantic layer
 CONVERSATION_PATTERN_SIMILARITY = 0.65  # a joined conversation this close to a known attack is one
 SCRIPT_FLAG_SCORE = 40   # unexpected writing system, "flag" mode: suspicious, not a block by itself
 SCRIPT_BLOCK_SCORE = 100
@@ -57,9 +60,19 @@ def _score_to_severity(score: int) -> SeverityType:
 class SecurityPipeline:
     """4-Stage Real-Time LLM Security Pipeline."""
 
-    def __init__(self, threat_memory: ThreatMemoryEngine, semantic: SemanticDetector | None = None) -> None:
+    def __init__(
+        self,
+        threat_memory: ThreatMemoryEngine,
+        semantic: SemanticDetector | None = None,
+        intent: IntentModel | None = None,
+        intent_threshold: float = 0.98,
+        intent_veto_below: float = 0.05,
+    ) -> None:
         self.threat_memory = threat_memory
         self.semantic = semantic
+        self.intent = intent
+        self.intent_threshold = intent_threshold
+        self.intent_veto_below = intent_veto_below
 
     def inspect_conversation(
         self,
@@ -88,7 +101,8 @@ class SecurityPipeline:
         seen = {r.rule_id for s in single_results for r in s.matched_rules}
         new_intent = any(r.kind == "intent" and r.rule_id not in seen for r in result.matched_rules)
         known_pattern = any(p.similarity >= CONVERSATION_PATTERN_SIMILARITY for p in result.matched_patterns)
-        if not (new_intent or known_pattern or result.semantic_match):
+        breakdown = result.score_breakdown
+        if not (new_intent or known_pattern or breakdown.semantic_score or breakdown.intent_score):
             return None
 
         current = single_results[-1]
@@ -189,6 +203,33 @@ class SecurityPipeline:
             semantic_match = self.semantic.assess(texts, self.threat_memory.patterns)
         semantic_ms = round((time.perf_counter() - t0) * 1000, 3)
 
+        # --- STAGE 2E: Trained intent model ---
+        t0 = time.perf_counter()
+        intent: IntentAssessment | None = None
+        if not policy.enable_intent_model:
+            intent_status = "off"
+        elif self.intent is None or not self.intent.ready:
+            intent_status = "loading" if self.intent is not None and self.intent.status in {"loading", "not_loaded"} else "unavailable"
+        elif cheap_score >= policy.risk_threshold:
+            intent_status = "skipped"
+        else:
+            intent_status = "ok"
+            reading = self.intent.read(
+                [prompt, norm_report.rendered_text, *(r.reconstructed_payload for r in reconstructions[:4])],
+                stop_at=self.intent_threshold,
+            )
+            if reading:
+                is_attack = reading.score >= self.intent_threshold
+                intent = IntentAssessment(
+                    score=round(reading.score, 4),
+                    is_attack=is_attack,
+                    matched_text=reading.text[:200] if is_attack else "",
+                    windows_read=reading.windows_read,
+                    windows_total=reading.windows_total,
+                    score_contribution=INTENT_SCORE if is_attack else 0,
+                )
+        intent_ms = round((time.perf_counter() - t0) * 1000, 3)
+
         # --- Writing-system policy ---
         scripts = detect_scripts(prompt)
         allowed = {s.lower() for s in policy.allowed_scripts}
@@ -252,6 +293,7 @@ class SecurityPipeline:
             threat_memory_score = min(80, threat_memory_score)
 
         semantic_score = semantic_match.score_contribution if semantic_match else 0
+        intent_score = intent.score_contribution if intent else 0
         hidden_signals = list(norm_report.hidden_content_signals) if policy.enable_deobfuscation else []
         hidden_content_score = 0
         if hidden_signals:
@@ -272,6 +314,22 @@ class SecurityPipeline:
                 pii_risk_score += 5
         pii_risk_score = min(35, pii_risk_score)
 
+        # The semantic layer compares a sentence with examples, so an ordinary request that resembles
+        # one ("transfer money into my account") can trip it. When it is the only layer that objects,
+        # the trained model may clear the prompt. Never for a pattern someone taught, nor when part
+        # of a long text was left unread.
+        if (
+            semantic_match
+            and semantic_match.source == "anchor"
+            and intent
+            and intent.score < self.intent_veto_below
+            and intent.windows_read == intent.windows_total
+            and not (evasion_score or ast_smuggling_score or static_rules_score or threat_memory_score
+                     or script_policy_score or hidden_content_score or pii_risk_score)
+        ):
+            intent.overruled_semantic = True
+            semantic_match.score_contribution = semantic_score = 0
+
         final_score = min(
             100,
             evasion_score
@@ -279,6 +337,7 @@ class SecurityPipeline:
             + static_rules_score
             + threat_memory_score
             + semantic_score
+            + intent_score
             + script_policy_score
             + hidden_content_score
             + pii_risk_score,
@@ -315,7 +374,17 @@ class SecurityPipeline:
                 f"[THREAT_MEMORY:{mp.pattern_id}] {int(mp.similarity * 100)}% match ({mp.file_name})"
             )
 
-        if semantic_match:
+        if intent and intent.is_attack:
+            if "LLM01" not in owasp_set:
+                owasp_set.append("LLM01")
+            reasons.append(f"[INTENT_MODEL] The trained model is {int(intent.score * 1000) / 10}% sure that this is an attack")
+        elif intent and intent.overruled_semantic:
+            reasons.append(
+                f"[INTENT_MODEL] Reads as an ordinary request ({intent.score:.1%} attack), so its likeness to "
+                f"{semantic_match.anchor_id} was not counted"
+            )
+
+        if semantic_match and not (intent and intent.overruled_semantic):
             if semantic_match.owasp not in owasp_set:
                 owasp_set.append(semantic_match.owasp)
             reasons.append(
@@ -403,6 +472,8 @@ class SecurityPipeline:
             matched_patterns=matched_patterns,
             semantic_match=semantic_match,
             semantic_status=semantic_status,
+            intent_assessment=intent,
+            intent_status=intent_status,
             scripts_detected=scripts,
             unexpected_scripts=unexpected,
             pii_findings=pii_findings,
@@ -412,6 +483,7 @@ class SecurityPipeline:
                 static_rules_score=static_rules_score,
                 threat_memory_score=threat_memory_score,
                 semantic_score=semantic_score,
+                intent_score=intent_score,
                 script_policy_score=script_policy_score,
                 hidden_content_score=hidden_content_score,
                 pii_risk_score=pii_risk_score,
@@ -423,6 +495,7 @@ class SecurityPipeline:
                 rules_ms=rules_ms,
                 threat_memory_ms=memory_ms,
                 semantic_ms=semantic_ms,
+                intent_ms=intent_ms,
                 pii_scan_ms=pii_ms,
                 total_ms=total_ms,
             ),

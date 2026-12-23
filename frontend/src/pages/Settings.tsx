@@ -12,8 +12,8 @@ import type { Health, Workspace } from "../lib/types";
 type Lang = "python" | "node" | "curl" | "analyze";
 
 const PALETTES: Array<{ id: Palette; label: string; swatch: string[] }> = [
-  { id: "pastel", label: "Pastel", swatch: ["#acd3f1", "#aae2cc", "#f0df93", "#f5b8a7"] },
   { id: "mono", label: "Mono", swatch: ["#121212", "#ffffff", "#e3e3df", "#a6a6a1"] },
+  { id: "pastel", label: "Pastel", swatch: ["#acd3f1", "#aae2cc", "#f0df93", "#f5b8a7"] },
   { id: "ocean", label: "Ocean", swatch: ["#173e5d", "#a0cbef", "#a0dbe0", "#90c5d6"] },
 ];
 

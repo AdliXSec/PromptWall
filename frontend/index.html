@@ -17,7 +17,7 @@
         } catch (e) {}
         if (t !== "light" && t !== "dark") t = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
         d.dataset.theme = t;
-        d.dataset.palette = p === "mono" || p === "ocean" ? p : "pastel";
+        d.dataset.palette = p === "pastel" || p === "ocean" ? p : "mono";
       })();
     </script>
   </head>

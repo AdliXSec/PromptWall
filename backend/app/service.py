@@ -17,6 +17,7 @@ from starlette.concurrency import run_in_threadpool
 from app.config import Settings
 from app.engine.pii_detector import scan_and_redact_pii
 from app.engine.pipeline import SecurityPipeline
+from app.engine.intent_model import IntentModel
 from app.engine.semantic import SemanticDetector, SemanticEncoder
 from app.engine.threat_memory import DuplicateLearnedId, ThreatMemoryEngine
 from app.models import FirewallPolicy, InspectionResult, OutboundInspectionResult
@@ -99,14 +100,18 @@ class Firewall:
                 settings.semantic_model, settings.semantic_model_dir, settings.semantic_allow_download, settings.semantic_threads
             )
             self.semantic = SemanticDetector(encoder, settings.semantic_anchors_dir)
+        self.intent: IntentModel | None = None
+        if settings.intent_enabled:
+            self.intent = IntentModel.shared(settings.intent_model_dir, settings.intent_threads, settings.intent_max_windows)
         # Curated patterns only, for the public playground: nobody's learned patterns.
-        self.public_pipeline = SecurityPipeline(
-            ThreatMemoryEngine(settings.patterns_dir, learned_backend=_NoLearned()), self.semantic
-        )
+        self.public_pipeline = self._build_pipeline(ThreatMemoryEngine(settings.patterns_dir, learned_backend=_NoLearned()))
         self.client_limiter = RateLimiter(settings.rate_limit_per_minute, 60)
         self.public_limiter = RateLimiter(settings.public_rate_limit_per_minute, 60)
         self.signup_limiter = RateLimiter(settings.signup_rate_limit_per_hour, 3600)
         self.memory_for(DEFAULT_TENANT)  # index the default workspace at startup
+
+    def _build_pipeline(self, memory: ThreatMemoryEngine) -> SecurityPipeline:
+        return SecurityPipeline(memory, self.semantic, self.intent, self.settings.intent_threshold, self.settings.intent_veto_below)
 
     # ------------------------------------------------------------------ per-workspace engines
     def _legacy_learned_file(self, tenant_id: str) -> Path:
@@ -145,7 +150,7 @@ class Firewall:
                 self._import_legacy_learned(tenant_id)
                 memory = ThreatMemoryEngine(self.settings.patterns_dir, learned_backend=_DbLearned(self.store, tenant_id))
                 self._memories[tenant_id] = memory
-                self._pipelines[tenant_id] = SecurityPipeline(memory, self.semantic)
+                self._pipelines[tenant_id] = self._build_pipeline(memory)
             return memory
 
     def pipeline_for(self, tenant_id: str) -> SecurityPipeline:
@@ -282,6 +287,8 @@ class Firewall:
             details["rendered_prompt"] = _redact(details.get("rendered_prompt"))
             if details.get("semantic_match"):
                 details["semantic_match"]["matched_text"] = _redact(details["semantic_match"]["matched_text"])
+            if details.get("intent_assessment"):
+                details["intent_assessment"]["matched_text"] = _redact(details["intent_assessment"]["matched_text"])
         else:
             details["normalized_prompt"] = result.normalized_prompt
 

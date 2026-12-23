@@ -11,6 +11,7 @@ import {
   RulesTable,
   ScoreBreakdownView,
   SectionTitle,
+  IntentEvidence,
   SemanticEvidence,
   Timings,
 } from "../components/Evidence";
@@ -211,6 +212,10 @@ export function PromptInspector({ publicMode = false, cta }: { publicMode?: bool
                   />
                 </div>
                 <div className="grid gap-6 md:grid-cols-2">
+                  <div className="md:col-span-2">
+                    <SectionTitle>Trained model</SectionTitle>
+                    <IntentEvidence intent={result.intent_assessment} status={result.intent_status} />
+                  </div>
                   <div>
                     <SectionTitle count={result.semantic_match ? 1 : 0}>Meaning, any language</SectionTitle>
                     <SemanticEvidence

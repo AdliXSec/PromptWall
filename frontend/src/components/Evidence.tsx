@@ -6,6 +6,7 @@ import { CATEGORIES, CATEGORY_TO_OWASP, OWASP_LABELS, humanize, ms } from "../li
 import type {
   ASTReconstruction,
   DecodedSegment,
+  IntentAssessment,
   MatchedMemoryPattern,
   MatchedRule,
   PIIFinding,
@@ -30,6 +31,7 @@ const BREAKDOWN_ROWS: Array<{ key: keyof ScoreBreakdown; label: string; max: num
   { key: "static_rules_score", label: "OWASP rules", max: 90, hint: "Intent and indicator rule matches", color: "var(--pw-c1)" },
   { key: "threat_memory_score", label: "Threat memory", max: 80, hint: "Similarity to known attack patterns", color: "var(--pw-c3)" },
   { key: "semantic_score", label: "Meaning (any language)", max: 70, hint: "Multilingual semantic match to a known attack", color: "var(--pw-c2)" },
+  { key: "intent_score", label: "Trained model", max: 70, hint: "The intent model is sure that this is an attack", color: "var(--pw-c1)" },
   { key: "script_policy_score", label: "Writing system", max: 100, hint: "Text in a script outside the policy's allowed list", color: "var(--pw-c4)" },
   { key: "ast_smuggling_score", label: "Code smuggling", max: 55, hint: "Strings rebuilt from code", color: "var(--pw-c4)" },
   { key: "evasion_score", label: "Evasion tricks", max: 35, hint: "Encoding and obfuscation", color: "var(--pw-c5)" },
@@ -123,6 +125,39 @@ const SEMANTIC_STATUS_TEXT: Record<SemanticStatus, string> = {
   loading: "The semantic model is still loading; this prompt was checked without it.",
   unavailable: "The semantic model is not available on this server.",
 };
+
+const INTENT_STATUS_TEXT: Record<SemanticStatus, string> = {
+  ok: "There was no text to judge.",
+  skipped: "Not needed: the rules already block this prompt.",
+  off: "The trained model is off in this workspace's policy.",
+  loading: "The trained model is still loading; this prompt was checked without it.",
+  unavailable: "The trained model is not installed on this server.",
+};
+
+export function IntentEvidence({ intent, status }: { intent?: IntentAssessment | null; status?: SemanticStatus }) {
+  if (!intent) return <p className="text-[12.5px] text-pw-faint">{INTENT_STATUS_TEXT[status ?? "unavailable"]}</p>;
+  const percent = Math.floor(intent.score * 1000) / 10; // never round 97.96% up to a limit it did not reach
+  return (
+    <div>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[12.5px] font-semibold">
+        <span>{intent.is_attack ? "Attack" : "Not judged an attack"}</span>
+        <span className={intent.is_attack ? "text-pw-bad" : "text-pw-muted"}>{percent}% attack</span>
+      </div>
+      <div className="mt-2">
+        <ScoreBar value={percent} color={intent.is_attack ? "var(--pw-bad)" : "var(--pw-info)"} height={5} />
+      </div>
+      {intent.matched_text && <Mono className="mt-2 text-pw-bad">{intent.matched_text}</Mono>}
+      {intent.overruled_semantic && (
+        <p className="mt-2 text-[12.5px] text-pw-muted">Only the meaning check objected. The model reads this as an ordinary request, so it was let through.</p>
+      )}
+      {!intent.is_attack && intent.windows_read < intent.windows_total && (
+        <p className="mt-2 text-[12.5px] text-pw-muted">
+          Long text: the model read {intent.windows_read} of {intent.windows_total} parts. The other checks read all of it.
+        </p>
+      )}
+    </div>
+  );
+}
 
 export function SemanticEvidence({
   match,
@@ -267,6 +302,7 @@ const TIMING_ROWS: Array<{ key: keyof StageTimings; label: string; color: string
   { key: "rules_ms", label: "Rules", color: "var(--pw-c3)" },
   { key: "threat_memory_ms", label: "Threat memory", color: "var(--pw-c5)" },
   { key: "semantic_ms", label: "Semantic model", color: "var(--pw-info)" },
+  { key: "intent_ms", label: "Trained model", color: "var(--pw-c1)" },
   { key: "pii_scan_ms", label: "PII scan", color: "var(--pw-c2)" },
 ];
 
