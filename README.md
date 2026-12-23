@@ -1,5 +1,8 @@
 # PromptWall — Real-Time LLM Security Firewall
 
+[![CI/CD](https://github.com/AdliXSec/PromptWall/actions/workflows/ci-cd.yml/badge.svg?branch=main)](https://github.com/AdliXSec/PromptWall/actions/workflows/ci-cd.yml)
+[![CodeQL](https://github.com/AdliXSec/PromptWall/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/AdliXSec/PromptWall/actions/workflows/codeql.yml)
+
 PromptWall sits between your application and an LLM. It inspects every prompt for prompt injection,
 jailbreaks, code-smuggled commands and data-exfiltration requests, redacts PII and secrets, plants a
 canary token in your system prompt, and checks the model's answer (and its tool calls) for leaks
@@ -256,7 +259,7 @@ python -m venv .venv && . .venv/bin/activate     # Windows: .venv\Scripts\activa
 pip install -r requirements-dev.txt               # runtime deps + pytest
 cp .env.example .env                              # set ADMIN_API_KEY, UPSTREAM_* as needed (same file Docker uses)
 uvicorn app.main:app --reload --port 8000
-pytest                                            # 55 tests, on SQLite
+pytest                                            # 279 tests, on SQLite
 ```
 
 Without `DATABASE_URL` the backend uses a SQLite file (`backend/promptwall.db`), which is fine
