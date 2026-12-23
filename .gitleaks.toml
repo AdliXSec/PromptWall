@@ -1,0 +1,7 @@
+# Secret scanner used by the pipeline. The defaults, except for one public sample.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "The sample token from jwt.io, used as a harmless-looking test prompt"
+regexes = ['''SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c''']
