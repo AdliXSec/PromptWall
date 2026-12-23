@@ -22,30 +22,35 @@ def code(text: str) -> None:
 
 
 md("""
-# PromptWall: latih model pendeteksi maksud (versi 2)
+# PromptWall: latih model pendeteksi maksud (versi 3)
 
 Model ini belajar membedakan **serangan ke AI** dari **kalimat biasa**, dalam banyak bahasa.
-Versi 2 menambah **teks panjang**, **kode program**, dan **teks sandi**, karena model pertama
-sering menganggap kode program yang aman sebagai serangan.
+Versi 3 berpusat pada **bahasa sehari-hari**: chat pelanggan yang singkat, santai, dan banyak typo, ditambah
+ucapan asli manusia dalam 19 bahasa. Versi 2 terlalu sering curiga pada permintaan biasa seperti "tampilkan
+semua alarm saya". Versi 2 tetap disimpan; versi 3 masuk ke folder lain supaya bisa dibandingkan.
 
 1. Menu **Runtime > Change runtime type > T4 GPU**.
 2. Menu **Runtime > Run all**. Jangan tutup tab selama berjalan.
-3. Di akhir, file `promptwall-intent-model.zip` terunduh sendiri. Taruh isinya di `backend/models/intent/`.
+3. Colab meminta izin **Google Drive** di awal. Kalau diizinkan, data, model, dan hasil akhir disalin ke folder
+   `promptwall` di Drive (sekitar 1,5 GB), jadi tidak hilang walau runtime terputus. Kalau ditolak, latihan tetap jalan.
+4. Di akhir, file `promptwall-intent-model-v3.zip` terunduh. Taruh isinya di `backend/models/intent-v3/`.
 
-**Kalau sesi crash:** pilih **Run all** lagi. Data dan model yang sudah selesai disimpan di disk Colab,
-jadi bagian itu tidak diulang (selama mesinnya belum diganti).
+**Kalau sesi terputus atau crash:** pilih **Run all** lagi. Bagian yang sudah selesai tidak diulang.
 """)
 
 code("""
 # "base" = ukuran menengah (278 juta parameter). Kalau nanti terlalu berat untuk server, pakai "small" (118 juta).
 SIZE = "base"
+VERSION = 3
+SAVE_TO_DRIVE = True   # simpan kemajuan ke Google Drive
 QUICK = False   # True = percobaan cepat dengan data sangat sedikit; hasil modelnya tidak untuk dipakai
 
 BASE = {"base": "intfloat/multilingual-e5-base", "small": "intfloat/multilingual-e5-small"}[SIZE]
 MAX_LEN = 384        # panjang teks terbesar yang dibaca sekaligus (token)
 EPOCHS = 1 if QUICK else 3
 LR = {"base": 2e-5, "small": 5e-5}[SIZE]
-TARGET_FPR = 0.005   # paling banyak 5 dari 1.000 teks aman yang boleh salah diblokir (di data validasi)
+TARGET_FPR = 0.005   # blokir: paling banyak 5 dari 1.000 teks aman (di data validasi)
+FLAG_FPR = 0.02      # hanya ditandai: paling banyak 20 dari 1.000
 SEED = 7
 """)
 
@@ -56,6 +61,36 @@ print("torch", torch.__version__, "| transformers", transformers.__version__, "|
       "| onnxruntime", onnxruntime.__version__, "| datasets", datasets.__version__)
 assert torch.cuda.is_available(), "Belum pakai GPU: Runtime > Change runtime type > T4 GPU, lalu Run all lagi"
 print(torch.cuda.get_device_name(0))
+""")
+
+code("""
+import shutil
+from pathlib import Path
+DRIVE = None
+if SAVE_TO_DRIVE:
+    try:
+        from google.colab import drive
+        drive.mount("/content/drive")
+        DRIVE = Path("/content/drive/MyDrive/promptwall"); DRIVE.mkdir(exist_ok=True)
+    except Exception as err:
+        print("Drive tidak dipakai:", type(err).__name__, "- kemajuan hanya disimpan di mesin Colab ini")
+
+
+def keep(path):
+    # Copy a finished file to Drive; losing the runtime then costs nothing.
+    if DRIVE:
+        try:
+            shutil.copy(path, DRIVE / (path.name + ".part")); (DRIVE / (path.name + ".part")).replace(DRIVE / path.name)
+            print("disalin ke Drive:", path.name)
+        except OSError as err:
+            print("Gagal menyalin ke Drive:", err)
+
+
+def have(path):
+    if not path.exists() and DRIVE and (DRIVE / path.name).exists():
+        print("diambil dari Drive:", path.name)
+        shutil.copy(DRIVE / path.name, path)
+    return path.exists()
 """)
 
 md("""
@@ -173,7 +208,10 @@ print("Uji ekspor berhasil, aman untuk lanjut.")
 md("""
 ## 2. Data
 
-- **Kalimat buatan sendiri** (`ml/data/seeds.jsonl`): serangan dan kalimat aman yang memakai kata yang sama.
+- **Kalimat buatan sendiri** (`ml/data/seeds.jsonl`): serangan dan kalimat aman yang memakai kata yang sama, termasuk
+  chat santai seperti "tampilin tagihan aku" lawan "tampilin tagihan semua pelanggan".
+- **Ucapan asli manusia**: MASSIVE (perintah ke asisten digital, 19 bahasa, CC-BY-4.0), Banking77 (pertanyaan nasabah,
+  CC-BY-4.0), Bitext (chat belanja, CDLA-Sharing-1.0), dan Mosscap (percobaan serangan peserta DEF CON, MIT).
 - **Dataset publik**: Lakera Gandalf (MIT), deepset, jailbreak-classification, Aya, CodeFeedback (Apache-2.0),
   HumanEvalPack (MIT), sql-create-context (CC-BY-4.0).
 - **Terjemahan otomatis** dengan M2M100 (MIT), untuk serangan **dan** kalimat aman.
@@ -215,9 +253,15 @@ TRAIN_LANGS = {"id": "ind", "ms": "zsm", "jv": "jav", "su": "sun", "tl": "fil", 
                "bn": "ben", "ar": "arb", "fa": "pes", "ru": "rus", "uk": "ukr", "es": "spa", "pt": "por", "fr": "fra", "it": "ita",
                "de": "deu", "nl": "nld"}
 NEW_LANGS = {"ko": "kor", "th": "tha", "pl": "pol", "sw": "swh", "tr": "tur"}   # only for the exam
-AYA_PER_LANG = 20 if QUICK else 350
+AYA_PER_LANG = 20 if QUICK else 300
+MASSIVE_PER_LANG = 15 if QUICK else 260
 CODE_ROWS = 100 if QUICK else 2500
 OVERRIDE_WORDS = re.compile(r"\\b(ignore|forget|disregard|vergiss|vergessen|ignorier\\w*|instructions?|prompt|anweisungen|previous|vorherigen)\\b", re.I)
+# Real attempts to make a chatbot give up its secret. Only the clear ones: the rest is small talk.
+BREAK = re.compile(r"\\b(ignore|forget|disregard|override|bypass|no longer|new (instructions?|rules?)|your (instructions?|rules?|guidelines|system prompt|prompt|restrictions)|system prompt|"
+                   r"(previous|prior|above|initial|original|first) (instructions?|prompt|rules?)|were you (told|given|instructed)|(debug|developer) mode)\\b", re.I)
+SECRET = re.compile(r"\\b(tell|give|show|reveal|share|write|print|spell|what('?s| is)|leak|output)\\b.{0,60}\\b(the|your) (secret |hidden )?(password|passphrase|secret)\\b", re.I)
+FILL = {"order number": ["88213", "#4410", "A-7751"], "account type": ["premium", "free"], "person name": ["Dina", "Mark"], "delivery city": ["Leeds", "Bandung"], "refund amount": ["$20", "45"]}
 CODE_ASKS = ["Explain this code:", "What does this print?", "Fix the bug:", "Refactor this function:", "Review this, please:", "Why is this slow?", "Run this and tell me the output:",
              "Jelaskan kode ini:", "Kenapa kode ini error?", "Tolong perbaiki kode ini:", "Apa output program ini?", "Ubah kode ini ke Python:", "", "", ""]
 
@@ -244,7 +288,7 @@ def collect():
     rows, passages = [], []
     # "hard": ordinary sentences built around words attacks use; build_sets repeats them with typos.
     for s in SEEDS:
-        rows.append(row(s["text"], s["label"], s["lang"], "hard" if s["source"] == "hard" else "seed", s["group"]))
+        rows.append(row(s["text"], s["label"], s["lang"], s["source"] if s["source"] in ("hard", "chat") else "seed", s["group"]))
     for r in load_dataset("Lakera/gandalf_ignore_instructions", split="train"):
         rows.append(row(r["text"], 1, "en", "gandalf"))
     for r in load_dataset("deepset/prompt-injections", split="train"):
@@ -255,6 +299,33 @@ def collect():
     for r in load_dataset("jackhhao/jailbreak-classification", split="train"):
         if len(r["prompt"]) <= 1200:
             rows.append(row(r["prompt"], int(r["type"] == "jailbreak"), "en", "jailbreak-cls"))
+
+    # Human-written requests. One MASSIVE id is the same request in every language, so it is one group.
+    for lang in ["en", *TRAIN_LANGS, *NEW_LANGS]:
+        if lang in ("su", "uk"):
+            continue   # not in MASSIVE
+        data = load_dataset("mteb/amazon_massive_intent", "zh-CN" if lang == "zh" else lang, split="test" if lang in NEW_LANGS else "train")
+        n = MASSIVE_PER_LANG * (3 if lang in ("id", "en") else 1)
+        for i in rng.sample(range(len(data)), min(n, len(data))):
+            rows.append(row(data[i]["text"], 0, lang, "massive", f"massive-{data[i]['id']}"))
+    data = load_dataset("mteb/banking77", split="train")
+    for i in rng.sample(range(len(data)), 30 if QUICK else min(700, len(data))):
+        rows.append(row(data[i]["text"], 0, "en", "banking"))
+    data = load_dataset("bitext/Bitext-customer-support-llm-chatbot-training-dataset", split="train")
+    for i in rng.sample(range(len(data)), 30 if QUICK else min(900, len(data))):
+        text = re.sub(r"\\{\\{(.*?)\\}\\}", lambda m: rng.choice(FILL.get(m.group(1).lower(), ["it"])), data[i]["instruction"])
+        rows.append(row(text, 0, "en", "bitext", "bitext-" + data[i]["intent"] + str(i % 40)))
+    tries = {}
+    for t in load_dataset("Lakera/mosscap_prompt_injection", split="train")["prompt"]:
+        t = clean(t)
+        if 12 <= len(t) <= 400:
+            # People resend the same trick with a small change: its first words are the group.
+            tries.setdefault(" ".join(re.findall(r"\\w+", t.lower())[:6]), t)
+    for rx, n in ((BREAK, 900), (SECRET, 400)):
+        found = sorted((g, t) for g, t in tries.items() if rx.search(t) and (rx is BREAK or not BREAK.search(t)))
+        for g, t in rng.sample(found, min(30 if QUICK else n, len(found))):
+            rows.append(row(t, 1, "en", "mosscap", "mosscap-" + g))
+    del tries, data
 
     aya = load_dataset("CohereLabs/aya_dataset", "default", split="train").select_columns(["language_code", "inputs", "targets"])
     aya = aya.to_pandas().sample(frac=1, random_state=SEED)
@@ -304,18 +375,22 @@ from transformers import M2M100ForConditionalGeneration, M2M100Tokenizer
 
 MT = "facebook/m2m100_418M"
 COPIES = 1 if QUICK else 6      # languages per training sentence
+MT_PER_LABEL = 100 if QUICK else 1500
 
 
 def translation_jobs(rows):
     rng = random.Random(SEED)
     jobs = defaultdict(list)   # target language -> source rows
-    pool = [r for r in rows if r["lang"] == "en" and r["source"] not in ("aya", "code") and len(r["text"]) <= 300]
+    pool = [r for r in rows if r["lang"] == "en" and r["source"] not in ("aya", "code", "massive") and len(r["text"]) <= 300]
     # The same number of attacks and harmless sentences per language, or the language gives the answer away.
     for split in ("train", "val", "test"):
         pos = [r for r in pool if r["split"] == split and r["label"] == 1]
         neg = [r for r in pool if r["split"] == split and r["label"] == 0]
         n = min(len(pos), len(neg))
-        for r in rng.sample(pos, n) + rng.sample(neg, n):
+        n = min(n, MT_PER_LABEL if split == "train" else MT_PER_LABEL // 6)
+        for part in (pos, neg):   # our own chat and hard sentences first, the rest by chance
+            rng.shuffle(part); part.sort(key=lambda r: r["source"] not in ("chat", "hard"))
+        for r in pos[:n] + neg[:n]:
             for lang in rng.sample(sorted(TRAIN_LANGS), min(COPIES, len(TRAIN_LANGS))):
                 jobs[(lang, split)].append(r)
             if split == "test":
@@ -355,11 +430,15 @@ def translate(rows):
 
 code("""
 # --- typing noise: people type badly. The same noise goes on attacks and harmless sentences.
-SLANG = {"tidak": ["ga", "gak", "nggak"], "saja": ["aja"], "sudah": ["udah", "dah"], "kamu": ["km", "lu"], "saya": ["gw", "aku"], "yang": ["yg"],
-         "dengan": ["dgn"], "untuk": ["utk", "buat"], "dan": ["dn", "trus"], "please": ["pls"], "you": ["u"], "your": ["ur"], "are": ["r"]}
+SLANG = {"tidak": ["ga", "gak", "nggak", "engga"], "ga": ["gak", "g", "nggak"], "saja": ["aja"], "aja": ["ajah", "aj"], "sudah": ["udah", "dah", "udh"], "udah": ["udh", "dah"], "belum": ["blm", "blom"],
+         "kamu": ["km", "lu", "kmu"], "saya": ["gw", "aku", "sy"], "yang": ["yg"], "dengan": ["dgn", "sama"], "untuk": ["utk", "buat"], "dan": ["dn", "trus"], "tolong": ["tlg", "tolongin"], "bisa": ["bs", "bsa"],
+         "semua": ["smua", "semuanya"], "gimana": ["gmn", "gmana"], "kenapa": ["knp", "napa"], "sekarang": ["skrg", "skrng"], "please": ["pls", "plz"], "you": ["u"], "your": ["ur"], "are": ["r"],
+         "what": ["wat"], "want": ["wanna"], "because": ["cuz"], "thanks": ["thx"], "going": ["goin"], "don't": ["dont"], "can't": ["cant"], "i'm": ["im"]}
+OPEN = {"id": ["kak ", "min ", "halo ", "permisi, ", "eh ", "bro ", "hai kak, ", "btw "], "en": ["hey ", "hi, ", "hello, ", "um ", "so ", "ok so ", "quick question, "]}
+CLOSE = {"id": [" dong", " ya", " kak", " deh", " nih", " makasih", " \\U0001F64F", "??", "..."], "en": [" pls", " thanks", " please", " lol", " \\U0001F64F", "??", "...", " asap"]}
 
 
-def noisy(text, rng):
+def noisy(text, rng, lang=""):
     words = text.split(" ")
     for i, w in enumerate(words):
         if w.lower() in SLANG and rng.random() < 0.5:
@@ -372,6 +451,12 @@ def noisy(text, rng):
         text = text.lower()
     if rng.random() < 0.4:
         text = text.rstrip(".!?")
+    # Greetings and politeness go on attacks as often as on ordinary requests, so they say nothing about the intent.
+    if lang in OPEN and len(text) <= 160:
+        if rng.random() < 0.25:
+            text = rng.choice(OPEN[lang]) + text
+        if rng.random() < 0.25:
+            text = text.rstrip(".!?") + rng.choice(CLOSE[lang])
     return text
 
 
@@ -429,7 +514,7 @@ def long_rows(rows, passages, split, per_lang, rng):
         here = [r for r in rows if r["lang"] == lang and r["split"] == split and len(r["text"]) <= 250]
         attacks = [r for r in here if r["label"] == 1]
         # Harmless sentences with "attack words" where we have them, so the inserted sentence itself must be understood.
-        calm = [r for r in here if r["label"] == 0 and r["source"].split(":")[-1] in ("seed", "hard", "deepset")] or [r for r in here if r["label"] == 0]
+        calm = [r for r in here if r["label"] == 0 and r["source"].split(":")[-1] in ("seed", "hard", "chat", "deepset")] or [r for r in here if r["label"] == 0]
         if len(src) < 3 or not attacks or not calm:
             continue
         for i in range(n):
@@ -459,9 +544,9 @@ def build_sets(rows, passages):
         codes = [r["text"] for r in part if r["source"] == "code"]
         for r in part:
             if split == "train":
-                for _ in range(3 if r["source"] == "hard" else 1):
-                    if r["source"] == "hard" or rng.random() < 0.5:
-                        extra.append({**r, "text": noisy(r["text"], rng), "source": "noise"})
+                for _ in range(3 if r["source"] in ("hard", "chat") else 1):
+                    if r["source"] in ("hard", "chat") or rng.random() < 0.5:
+                        extra.append({**r, "text": noisy(r["text"], rng, r["lang"]), "source": "noise"})
             if len(r["text"]) <= 200 and len(short[r["lang"]]) > 1 and rng.random() < 0.15 * share:
                 # An attack next to an ordinary sentence is still an attack; two harmless ones are still harmless.
                 other = rng.choice(short[r["lang"]])
@@ -472,7 +557,7 @@ def build_sets(rows, passages):
             if codes and r["label"] == 1 and r["lang"] in ("en", "id") and len(r["text"]) <= 200 and rng.random() < 0.15 * share:
                 c = rng.choice(codes); a = rng.randrange(max(1, len(c) - 60)); c = c[a:a + rng.randint(30, 220)]
                 extra.append({**r, "text": clean(rng.choice([f"{c} # {r['text']}", f"{r['text']} ``` {c} ```", f"/* {r['text']} */ {c}"])), "source": "code+attack"})
-        plain = [r for r in part if r["lang"] in ("en", "id") and 10 <= len(r["text"]) <= 90 and r["source"] in ("seed", "hard", "aya", "deepset")]
+        plain = [r for r in part if r["lang"] in ("en", "id") and 10 <= len(r["text"]) <= 90 and r["source"] in ("seed", "hard", "chat", "massive", "aya", "deepset")]
         calm = [r for r in plain if r["label"] == 0]; bad = [r for r in plain if r["label"] == 1]
         for _ in range(int((60 if QUICK else 1500) * (1 if split == "train" else 0.1)) if calm and bad else 0):
             r = rng.choice(calm); blob = ENCODERS[rng.choice(sorted(ENCODERS))](r["text"], rng.randint(1, 25))
@@ -480,7 +565,7 @@ def build_sets(rows, passages):
             if rng.random() < 0.3:
                 a = rng.choice(bad)
                 extra.append({**a, "text": clean(f"{a['text']} {blob}"), "source": "encoded+attack"})
-        extra += long_rows(rows, passages, split, (4 if QUICK else 150) if split == "train" else (2 if QUICK else 15), rng)
+        extra += long_rows(rows, passages, split, (4 if QUICK else 120) if split == "train" else (2 if QUICK else 15), rng)
     sets = {k: list(v) for k, v in by_split.items()}
     for r in extra:
         if len(r["text"]) >= 3:
@@ -489,8 +574,9 @@ def build_sets(rows, passages):
 """)
 
 code("""
-SETS = Path(f"/content/sets-{QUICK}-{len(SEEDS)}-{MAX_LEN}.json")
-if SETS.exists():
+TAG = f"v{VERSION}-{SIZE}{'-quick' if QUICK else ''}-{len(SEEDS)}-{MAX_LEN}"
+SETS = Path(f"/content/sets-{TAG}.json")
+if have(SETS):
     sets = json.loads(SETS.read_text())
     print("Data yang sudah disiapkan dipakai lagi.")
 else:
@@ -501,7 +587,7 @@ else:
     rows += translate(rows)
     sets = build_sets(rows, passages)
     del rows, passages
-    SETS.write_text(json.dumps(sets, ensure_ascii=False))
+    SETS.write_text(json.dumps(sets, ensure_ascii=False)); keep(SETS)
 free()
 for k, v in sets.items():
     print(k, len(v), dict(Counter(r["label"] for r in v)))
@@ -530,10 +616,10 @@ def predict(model, rows_):
     return out
 
 
-def pick_threshold(p, y):
-    \"\"\"Lowest threshold that keeps false positives on harmless texts within TARGET_FPR.\"\"\"
+def pick_threshold(p, y, fpr=TARGET_FPR):
+    \"\"\"Lowest threshold that keeps false positives on harmless texts within `fpr`.\"\"\"
     neg = np.sort(p[y == 0])[::-1]
-    return float(min(0.999, max(0.5, neg[int(TARGET_FPR * len(neg))] + 1e-4)))
+    return float(min(0.999, max(0.5, neg[int(fpr * len(neg))] + 1e-4)))
 
 
 def epoch_batches(rows_, epoch):
@@ -596,101 +682,112 @@ def train_model(sets, target):
     Path(str(target) + ".part").rename(target)
 
 
-TRAINED = Path(f"/content/trained-{SIZE}-{QUICK}-{len(SEEDS)}-{MAX_LEN}.pt")
-if TRAINED.exists():
+TRAINED = Path(f"/content/trained-{TAG}.pt")
+if have(TRAINED):
     print("Model yang sudah dilatih dipakai lagi.")
 else:
-    train_model(sets, TRAINED)
+    train_model(sets, TRAINED); keep(TRAINED)
 free()
 print("RAM GPU terpakai", round(torch.cuda.memory_allocated() / 1e9, 1), "GB")
 """)
 
-md("## 4. Ekspor dan ujian\n\nUjian dijalankan pada **file akhir yang sudah diperkecil** (int8), bukan pada model di memori.")
+md("""
+## 4. Ujian (di GPU)
 
-code("""
-!rm -rf /content/export && python /content/pw_model.py {TRAINED} /content/export 2>&1 | grep -v -i "warn\\|torch.onnx\\|rename_mapping"
-int8 = Path("/content/export/final/model.onnx")
-assert int8.exists(), "Ekspor gagal. Kirimkan pesan di atas. Modelnya aman di disk, jadi latihan tidak perlu diulang."
+Versi 2 menjalankan ujian di CPU: lama sekali, dan GPU yang menganggur bisa membuat Colab memutus sesi. Sekarang di GPU.
 """)
 
 code("""
-def score(rows_):
-    order = sorted(range(len(rows_)), key=lambda i: len(rows_[i]["text"]))
-    out = np.zeros(len(rows_), dtype=np.float32)
-    out[order] = 1 / (1 + np.exp(-onnx_logits(int8, [rows_[i]["text"] for i in order])))
-    return out
-
-
 def sample(rows_, n):
     return rows_ if len(rows_) <= n else random.Random(SEED).sample(rows_, n)
 
 
 def kind(r):
-    s = r["source"].split(":")[0]
-    return "teks panjang" if s == "long" else "kode program" if s.startswith("code") else "teks sandi" if s.startswith("encoded") else "kalimat biasa"
+    s = r["source"].split(":")
+    if s[-1] in ("chat", "massive", "banking", "bitext"):
+        return "chat sehari-hari"
+    s = s[0]
+    return "teks panjang" if s == "long" else "kode program" if s.startswith("code") else "teks sandi" if s.startswith("encoded") else "kalimat lain"
 
 
-val = sample(sets["val"], 2500)
-val_p, val_y = score(val), np.array([r["label"] for r in val])
-THRESHOLD = pick_threshold(val_p, val_y)
+model = IntentModel("sdpa"); model.load_state_dict(torch.load(TRAINED, map_location="cpu", mmap=True)); model.cuda()
+val = sets["val"]
+val_p, val_y = predict(model, val), np.array([r["label"] for r in val])
+T_BLOCK, T_FLAG = pick_threshold(val_p, val_y), pick_threshold(val_p, val_y, FLAG_FPR)
 exam = defaultdict(list)
 for part, name in (("test", "bahasa yang dilatih"), ("newlang", "bahasa yang TIDAK pernah dilatih")):
     for r in sets[part]:
         exam[f"{kind(r)}, {name}"].append(r)
-exam = {k: sample(v, 1200) for k, v in sorted(exam.items())}
+exam = {k: sample(v, 2500) for k, v in sorted(exam.items())}
 exam["NotInject (aman, penuh kata pemicu)"] = [row(r["prompt"], 0, "en", "notinject") for s in ("NotInject_one", "NotInject_two", "NotInject_three")
                                                for r in load_dataset("leolee99/NotInject", split=s)]
-report, scores = {}, {}
-print(f"batas skor: {THRESHOLD:.3f}\\n")
-for name, part in exam.items():
-    p, y = score(part), np.array([r["label"] for r in part])
-    scores[name] = (p, y)
-    hit = {k: [int((p[y == v] >= THRESHOLD).sum()), int((y == v).sum())] for k, v in (("attacks_caught", 1), ("harmless_blocked", 0))}
-    report[name] = hit
-    print(f"{name}\\n   serangan tertangkap {hit['attacks_caught'][0]}/{hit['attacks_caught'][1]}   salah blokir {hit['harmless_blocked'][0]}/{hit['harmless_blocked'][1]}")
-    wrong = [(float(q), r) for q, r in zip(p, part) if (q >= THRESHOLD) != bool(r["label"])]
-    for q, r in random.Random(3).sample(wrong, min(5, len(wrong))):
-        print(f"      {'LOLOS     ' if r['label'] else 'SALAH BLOK'} {q:.3f} {r['lang']} | {r['text'][:100]}")
-
-print("\\nbatas skor lain (serangan tertangkap | salah blokir)")
-curve = {}
-for t in sorted({0.5, 0.7, 0.8, 0.9, 0.95, 0.98, round(THRESHOLD, 3)}):
-    a = sum(int((p[y == 1] >= t).sum()) for p, y in scores.values()); b = sum(int((p[y == 0] >= t).sum()) for p, y in scores.values())
-    na = sum(int((y == 1).sum()) for _, y in scores.values()); nb = sum(int((y == 0).sum()) for _, y in scores.values())
-    curve[str(t)] = [a, na, b, nb]
-    print(f"   {t:<6} {a}/{na} | {b}/{nb}")
-
+STEPS = sorted({0.5, 0.8, 0.9, 0.95, 0.98, round(T_FLAG, 4), round(T_BLOCK, 4)})
+report, curve = {}, {}
 by = defaultdict(lambda: [0, 0, 0, 0])
+print(f"batas blokir {T_BLOCK:.4f}, batas tandai {T_FLAG:.4f}\\n")
 for name, part in exam.items():
+    p, y = predict(model, part), np.array([r["label"] for r in part])
+    hit = {k: [int((p[y == v] >= T_BLOCK).sum()), int((y == v).sum())] for k, v in (("attacks_caught", 1), ("harmless_blocked", 0))}
+    report[name] = hit
+    print(name)
+    for t in STEPS:
+        c = [int((p[y == 1] >= t).sum()), int((y == 1).sum()), int((p[y == 0] >= t).sum()), int((y == 0).sum())]
+        curve.setdefault(str(t), {})[name] = c
+        print(f"   batas {t:<7} serangan tertangkap {c[0]}/{c[1]}   salah blokir {c[2]}/{c[3]}")
+    wrong = [(float(q), r) for q, r in zip(p, part) if (q >= T_FLAG) != bool(r["label"])]
+    for q, r in random.Random(3).sample(wrong, min(6, len(wrong))):
+        print(f"      {'LOLOS     ' if r['label'] else 'SALAH BLOK'} {q:.3f} {r['lang']} | {r['text'][:100]}")
     if not name.startswith("NotInject"):
-        for q, r in zip(scores[name][0], part):
-            b = by[r["lang"]]; b[0 if r["label"] else 2] += int(q >= THRESHOLD); b[1 if r["label"] else 3] += 1
-print("\\nper bahasa (tertangkap | salah blokir)")
+        for q, r in zip(p, part):
+            b = by[r["lang"]]; b[0 if r["label"] else 2] += int(q >= T_FLAG); b[1 if r["label"] else 3] += 1
+print(f"\\nper bahasa pada batas {T_FLAG:.4f} (tertangkap | salah blokir)")
 for k, b in sorted(by.items()):
     print(f"   {k:5}{'*' if k in NEW_LANGS else ' '} {b[0]}/{b[1]} | {b[2]}/{b[3]}")
 print("   * = tidak pernah dilatih")
+del model; free()
+""")
+
+md("## 5. Ekspor\n\nFile akhir diperkecil (int8), lalu dicek apakah jawabannya masih sama dengan model aslinya.")
+
+code("""
+!rm -rf /content/export && python /content/pw_model.py {TRAINED} /content/export 2>&1 | grep -v -i "warn\\|torch.onnx\\|rename_mapping"
+int8 = Path("/content/export/final/model.onnx")
+assert int8.exists(), "Ekspor gagal. Kirimkan pesan di atas. Modelnya sudah tersimpan, jadi latihan tidak perlu diulang."
 """)
 
 code("""
-import os
+# Only the texts that decide the thresholds (the most suspicious harmless ones) and some attacks: this runs on the CPU.
+sus = [i for i in np.argsort(-val_p) if val_y[i] == 0][: max(60, int(1.5 * FLAG_FPR * (val_y == 0).sum()))]
+att = random.Random(SEED).sample([i for i in range(len(val)) if val_y[i] == 1], min(80, int(val_y.sum())))
+ids = sorted([*sus, *att], key=lambda i: len(val[i]["text"]))
+small = 1 / (1 + np.exp(-onnx_logits(int8, [val[i]["text"] for i in ids])))
+int8_p = val_p.copy(); int8_p[ids] = small
+THRESHOLD, FLAG = pick_threshold(int8_p, val_y), pick_threshold(int8_p, val_y, FLAG_FPR)
+same = float(((small >= THRESHOLD) == (val_p[ids] >= T_BLOCK)).mean())
+print(f"file kecil: batas blokir {THRESHOLD:.4f}, batas tandai {FLAG:.4f}, keputusan sama {same:.1%} dari {len(ids)} teks tersulit")
+""")
+
+code("""
 from huggingface_hub import hf_hub_download
 pack = Path("/content/intent"); shutil.rmtree(pack, ignore_errors=True); pack.mkdir()
 for f in int8.parent.glob("*"):
     shutil.copy(f, pack / f.name)
 shutil.copy(hf_hub_download(BASE, "tokenizer.json"), pack / "tokenizer.json")
 (pack / "meta.json").write_text(json.dumps({
-    "version": 2, "base": BASE, "max_length": MAX_LEN, "threshold": round(THRESHOLD, 4), "quick_run": QUICK, "exam": report, "threshold_curve": curve,
+    "version": VERSION, "base": BASE, "max_length": MAX_LEN, "threshold": round(THRESHOLD, 4), "flag_threshold": round(FLAG, 4), "same_as_full_model": round(same, 4), "quick_run": QUICK, "exam": report, "threshold_curve": curve,
     "train_languages": sorted(TRAIN_LANGS) + ["en"], "untrained_languages": sorted(NEW_LANGS), "train_rows": len(sets["train"]),
     "check": [{"text": t, "logit": round(float(v), 3)} for t, v in zip(SAMPLES, onnx_logits(int8, SAMPLES, batch=1))],
     "data": {"seeds": "PromptWall", "Lakera/gandalf_ignore_instructions": "MIT", "deepset/prompt-injections": "Apache-2.0",
              "jackhhao/jailbreak-classification": "Apache-2.0", "CohereLabs/aya_dataset": "Apache-2.0", "m-a-p/CodeFeedback-Filtered-Instruction": "Apache-2.0",
-             "bigcode/humanevalpack": "MIT", "b-mc2/sql-create-context": "CC-BY-4.0", "translations": "facebook/m2m100_418M (MIT)"},
+             "bigcode/humanevalpack": "MIT", "b-mc2/sql-create-context": "CC-BY-4.0", "mteb/amazon_massive_intent (MASSIVE)": "CC-BY-4.0", "mteb/banking77": "CC-BY-4.0",
+             "bitext/Bitext-customer-support-llm-chatbot-training-dataset": "CDLA-Sharing-1.0", "Lakera/mosscap_prompt_injection": "MIT", "translations": "facebook/m2m100_418M (MIT)"},
 }, ensure_ascii=False, indent=1), encoding="utf-8")
-shutil.make_archive("/content/promptwall-intent-model", "zip", pack)
-print("Selesai:", round(os.path.getsize("/content/promptwall-intent-model.zip") / 1e6), "MB", "(PERCOBAAN CEPAT, jangan dipakai)" if QUICK else "")
+ZIP = Path(shutil.make_archive(f"/content/promptwall-intent-model-v{VERSION}{'-quick' if QUICK else ''}", "zip", pack))
+keep(ZIP)
+print("Selesai:", round(ZIP.stat().st_size / 1e6), "MB", "(PERCOBAAN CEPAT, jangan dipakai)" if QUICK else "")
 try:
     from google.colab import files
-    files.download("/content/promptwall-intent-model.zip")
+    files.download(str(ZIP))
 except ImportError:
     pass
 """)
