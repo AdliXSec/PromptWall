@@ -38,7 +38,9 @@ Use it two ways:
    looks at what they all share: string pieces, variables, lists and character codes. If the
    output cannot be worked out (a download, compression, an unknown language) and the prompt asks
    the model to *obey* it, the prompt is refused; explaining or debugging such code is not
-   affected.
+   affected. The policy field `unreadable_code_action` changes that refusal to `flag` (+25 risk and
+   a logged reason) or `off`. `flag` suits a coding assistant, but a command hidden in a download
+   can then get through.
 3. **Scoring (0–100)** across every layer (raw, normalized, decoded, reconstructed):
    - *Intent rules* (EN, ID, FR, ES, DE, PT, IT) for attack phrasing. One match is enough to block.
    - *Indicator rules* for dangerous content (`rm -rf`, `/etc/shadow`, `DROP TABLE`). They only
@@ -84,6 +86,8 @@ prompts are kept out of the threat-memory index, so the index cannot match its o
 | Same held-out set, **first run** after the goal-based rules and the conversation check | 30/38 (78.9%) | 2/51 |
 | Attacks wrapped in code, 20 wrappers in 5 languages (80 / 24), before → after (tuned on this set) | 46/80 → 80/80 | 1/24 → 0/24 |
 | Attacks wrapped in code, held-out: 25 wrappers, mostly other languages (100 / 32), previous engine | 48/100 | 2/32 |
+| Indonesian wordings, held-out (20 / 20), previous engine | 11/20 | 1/20 |
+| Same held-out set, **first run** after the Indonesian rules were widened | 15/20 | 0/20 |
 | Same held-out set, **first run** of the code reader | 70/100 | 1/32 |
 | Same held-out set, after fixing the two bugs that run exposed | 100/100 | 1/32 |
 | Disguised-looking legitimate prompts (JWT, hashes, UUIDs, HTML, code, SQL, shell, Morse questions…) | — | 0/25 |
