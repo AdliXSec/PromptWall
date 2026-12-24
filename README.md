@@ -240,7 +240,8 @@ Set `MULTI_TENANT=true` in `backend/.env` (its `ADMIN_API_KEY` becomes the opera
 - **Playground**: `/#/try` and `POST /api/v1/public/analyze` let anyone try the detector without
   an account. Default policy, curated patterns only, nothing stored, rate-limited per IP.
 - **Limits**: `RATE_LIMIT_PER_MINUTE` (per workspace), `PUBLIC_RATE_LIMIT_PER_MINUTE` and
-  `SIGNUP_RATE_LIMIT_PER_HOUR` (per IP).
+  `SIGNUP_RATE_LIMIT_PER_HOUR` (per IP). `EVALUATIONS_PER_MINUTE` (per workspace); the server runs one
+  evaluation at a time, so it stays quick for the apps it protects.
 
 Customers then integrate exactly as in the proxy / analysis examples above, with
 `base_url="https://<your-host>/v1"` and their client key in `X-PromptWall-Key`.
@@ -259,7 +260,7 @@ python -m venv .venv && . .venv/bin/activate     # Windows: .venv\Scripts\activa
 pip install -r requirements-dev.txt               # runtime deps + pytest
 cp .env.example .env                              # set ADMIN_API_KEY, UPSTREAM_* as needed (same file Docker uses)
 uvicorn app.main:app --reload --port 8000
-pytest                                            # 317 tests, on SQLite
+pytest                                            # 320 tests, on SQLite
 ```
 
 Without `DATABASE_URL` the backend uses a SQLite file (`backend/promptwall.db`), which is fine
@@ -316,28 +317,30 @@ curl -X POST localhost:8000/api/v1/analyze -H 'Content-Type: application/json' \
 
 | Method | Path | Auth | Purpose |
 | --- | --- | --- | --- |
-| `POST` | `/api/v1/analyze` | client | Inspect a prompt; returns decision, verdict, score breakdown, evidence |
-| `POST` | `/api/v1/analyze/output` | client | Inspect an LLM answer (canary, prompt overlap, PII) |
-| `POST` | `/api/v1/canary` | client | Embed a canary token in a system prompt |
+| `POST` | `/api/v1/analyze` | client (or view-only, not stored) | Inspect a prompt; returns decision, verdict, score breakdown, evidence |
+| `POST` | `/api/v1/analyze/output` | client (or view-only, not stored) | Inspect an LLM answer (canary, prompt overlap, PII) |
+| `POST` | `/api/v1/canary` | client or view-only | Embed a canary token in a system prompt |
 | `POST` | `/v1/chat/completions`, `GET /v1/models` | client | OpenAI-compatible proxy |
-| `GET` `PUT` `PATCH` | `/api/v1/policy` | admin | Read/replace/update the active policy (persisted) |
-| `GET` `POST` | `/api/v1/patterns` | admin | List / learn threat patterns |
+| `GET` `PUT` `PATCH` | `/api/v1/policy` | admin (read: view-only) | Read/replace/update the active policy (persisted) |
+| `GET` `POST` | `/api/v1/patterns` | admin (read: view-only) | List / learn threat patterns |
 | `POST` | `/api/v1/patterns/reload` | admin | Re-index `data/patterns/` |
 | `DELETE` | `/api/v1/patterns/{id}` | admin | Remove a learned pattern |
-| `GET` | `/api/v1/logs`, `/api/v1/logs/{id}` | admin | Filterable audit log |
+| `GET` | `/api/v1/logs`, `/api/v1/logs/{id}` | view-only | Filterable audit log |
 | `DELETE` | `/api/v1/logs?older_than_days=N` | admin | Retention purge |
-| `GET` | `/api/v1/stats` | admin | Decisions, OWASP mix, latency, hourly timeline |
-| `POST` | `/api/v1/evaluate` | admin | Detection / false-positive report (built-in or custom corpus) |
-| `WS` | `/ws/telemetry` | admin | Live event stream (key as subprotocol, see below) |
+| `GET` | `/api/v1/stats` | view-only | Decisions, OWASP mix, latency, hourly timeline |
+| `POST` | `/api/v1/evaluate` | view-only | Detection / false-positive report (built-in or custom corpus) |
+| `WS` | `/ws/telemetry` | view-only | Live event stream (key as subprotocol, see below) |
 | `POST` | `/api/v1/public/analyze` | none (rate-limited) | Playground: inspect without an account, nothing stored |
 | `POST` | `/api/v1/signup` | none (hosted, rate-limited) | Create a workspace; returns its keys once |
-| `GET` `PATCH` | `/api/v1/workspace` | admin | Workspace name and (hosted) LLM provider |
-| `GET` `POST` `DELETE` | `/api/v1/keys` | admin | List, create (shown once) and revoke API keys |
+| `GET` `PATCH` | `/api/v1/workspace` | admin (read: view-only) | Workspace name and (hosted) LLM provider |
+| `GET` `POST` `DELETE` | `/api/v1/keys` | admin (read: view-only) | List, create (shown once) and revoke API keys |
 | `GET` `POST` | `/api/v1/platform/workspaces…` | operator (hosted) | List, suspend and restore workspaces |
 
 **Auth:** admin = `ADMIN_API_KEY` via `X-Admin-Key` or `Authorization: Bearer`. Client =
 `CLIENT_API_KEYS` via `X-PromptWall-Key`. Both are open when unset, which is only meant for local
-development (a warning is logged at startup).
+development (a warning is logged at startup). View-only = a `pw_view_…` key made on the Connection
+page, sent like an admin key: it opens the whole console of one workspace but can change nothing. Texts
+checked with it are not logged or learned. An admin key also works wherever view-only is enough.
 
 The telemetry WebSocket takes the admin key as a subprotocol, so the key stays out of URLs and
 access logs: `new WebSocket(url, ["promptwall.v1", adminKey])`, sent as
@@ -388,6 +391,7 @@ backend/
 ├── data/eval/         labelled evaluation corpora (not indexed), incl. 22-language held-out
 ├── models/            semantic model cache (git-ignored; baked into the Docker image)
 └── tests/
+bank-demo/             a made-up bank whose AI assistant can be attacked with and without PromptWall
 frontend/src/
 ├── pages/             Overview, Inspector, Logs, Patterns, Policy, Evaluation, Settings
 ├── components/        layout, shared UI, evidence views
