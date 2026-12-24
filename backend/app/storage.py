@@ -31,7 +31,7 @@ _TABLES = {
         CREATE TABLE IF NOT EXISTS api_keys (
             id TEXT PRIMARY KEY,
             tenant_id TEXT NOT NULL REFERENCES tenants(id),
-            kind TEXT NOT NULL CHECK (kind IN ('client', 'admin')),
+            kind TEXT NOT NULL CHECK (kind IN ('client', 'admin', 'viewer')),
             key_hash TEXT NOT NULL UNIQUE,
             prefix TEXT NOT NULL,
             label TEXT NOT NULL DEFAULT '',
@@ -101,7 +101,10 @@ class Store:
         floating = "DOUBLE PRECISION" if self.db.kind == "postgres" else "REAL"
         if self.db.kind == "sqlite":
             self._migrate_legacy_sqlite()
+            self._allow_viewer_keys_sqlite()
         self.db.executescript([ddl.replace("__SERIAL__", serial).replace("__FLOAT__", floating) for ddl in _TABLES.values()] + _INDEXES)
+        if self.db.kind == "postgres":
+            self._allow_viewer_keys_postgres()
         with self.db.tx() as t:
             t.run(
                 "INSERT INTO tenants (id, name, created_at) VALUES (?, ?, ?) ON CONFLICT (id) DO NOTHING",
@@ -129,6 +132,30 @@ class Store:
                     "SELECT 'default', policy, updated_at FROM policy_config WHERE id = 1 ON CONFLICT (tenant_id) DO NOTHING"
                 )
                 t.run("DROP TABLE policy_config")
+
+    def _allow_viewer_keys_sqlite(self) -> None:
+        """Upgrade files created before view-only keys. SQLite cannot change a CHECK, so the table is copied."""
+        with self.db.tx() as t:
+            old = t.one("SELECT sql FROM sqlite_master WHERE type='table' AND name='api_keys'")
+            if old is None or "'viewer'" in old["sql"]:
+                return
+            columns = "id, tenant_id, kind, key_hash, prefix, label, created_at, last_used_at, revoked_at"
+            t.run("BEGIN")  # all of it or nothing
+            t.run("ALTER TABLE api_keys RENAME TO api_keys_old")
+            t.run(_TABLES["api_keys"])
+            t.run(f"INSERT INTO api_keys ({columns}) SELECT {columns} FROM api_keys_old")
+            t.run("DROP TABLE api_keys_old")
+
+    def _allow_viewer_keys_postgres(self) -> None:
+        """Upgrade databases created before view-only keys existed."""
+        with self.db.tx() as t:
+            rule = t.one(
+                "SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint "
+                "WHERE conrelid = 'api_keys'::regclass AND conname = 'api_keys_kind_check'"
+            )
+            if rule and "viewer" not in rule["definition"]:
+                t.run("ALTER TABLE api_keys DROP CONSTRAINT api_keys_kind_check")
+                t.run("ALTER TABLE api_keys ADD CONSTRAINT api_keys_kind_check CHECK (kind IN ('client', 'admin', 'viewer'))")
 
     def close(self) -> None:
         self.db.close()
