@@ -4,6 +4,7 @@
 #   dependencies ─┤
 #   backend (SQLite, PostgreSQL) ─┼─> All checks passed ─┬─> Install the backend, then test it live
 #   web ─┤                        (required to merge)    └─> Confirm the live web is the new build
+#   demo bank ─┤
 #   whole system in a browser ─┘
 #
 # Pull requests stop at "All checks passed". The web itself is installed by Deployxa, which watches
@@ -46,7 +47,7 @@ jobs:
           fetch-depth: 0 # secrets are searched in the whole history
           persist-credentials: false
       - name: Python mistakes
-        run: pipx run ruff==0.17.8 check --output-format=github backend/app backend/tests backend/scripts test
+        run: pipx run ruff==0.17.8 check --output-format=github backend/app backend/tests backend/scripts test bank-demo
       - name: Shell script mistakes
         run: shellcheck --severity=warning backend/deploy/*.sh test/deploy/*.sh start-all.sh stop-all.sh
       - name: Install, go back and back up, with a stand-in for Docker
@@ -75,6 +76,8 @@ jobs:
         run: >-
           pipx run pip-audit==2.10.1 --disable-pip --require-hashes -r backend/requirements.lock
           --ignore-vuln CVE-2026-137940
+      - name: Demo bank
+        run: pipx run pip-audit==2.10.1 --disable-pip --require-hashes -r bank-demo/requirements.lock
       - name: Web (what visitors receive)
         working-directory: frontend
         run: npm audit --omit=dev
@@ -158,6 +161,32 @@ jobs:
           id="$(sh docker/build-id.sh)"
           echo "id=$id" >> "$GITHUB_OUTPUT"
 
+  bank-demo:
+    name: Demo bank
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Test
+        run: |
+          pip install --require-hashes -r backend/requirements-dev.lock
+          python -m pytest -q bank-demo
+      - name: Build the image and start it
+        run: |
+          docker build -t bank-demo bank-demo
+          docker run -d --name bank -p 8000:8000 bank-demo
+          curl -fsS --retry 15 --retry-all-errors --retry-delay 1 http://localhost:8000/health
+          curl -fsS http://localhost:8000/ | grep -F "Kelapa Bank" > /dev/null
+      - name: Known holes in the image
+        run: >-
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY"
+          image --quiet --scanners vuln --ignore-unfixed --severity CRITICAL --exit-code 1 bank-demo
+
   system:
     name: Whole system in a browser
     needs: web
@@ -227,7 +256,7 @@ jobs:
 
   passed:
     name: All checks passed
-    needs: [code, dependencies, backend, web, system]
+    needs: [code, dependencies, backend, web, bank-demo, system]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

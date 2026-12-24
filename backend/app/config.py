@@ -82,6 +82,7 @@ class Settings(BaseSettings):
     rate_limit_per_minute: int = 120  # per workspace, analysis + proxy
     public_rate_limit_per_minute: int = 20  # per IP, playground
     signup_rate_limit_per_hour: int = 5  # per IP
+    evaluations_per_minute: int = 3  # per workspace; one evaluation checks hundreds of texts
     public_max_prompt_chars: int = 4000
 
     # --- Privacy ----------------------------------------------------------------------------

@@ -16,7 +16,7 @@ import {
   Timings,
 } from "../components/Evidence";
 import { Button, CALM, Card, CopyButton, Count, DecisionBadge, EXPO, EmptyState, ErrorBanner, Field, Mono, PageHeader, Segmented, SeverityText, Tag, cx, inputClass } from "../components/ui";
-import { ApiError, api } from "../lib/api";
+import { ApiError, api, useViewOnly } from "../lib/api";
 import { useAsync } from "../lib/hooks";
 import { ms, pct } from "../lib/format";
 import type { CanaryResponse, Decision, InspectionResult, OutboundInspectionResult } from "../lib/types";
@@ -43,12 +43,13 @@ const VERDICT_TEXT: Record<Decision, string> = {
 };
 
 export function Inspector() {
+  const viewOnly = useViewOnly();
   const [mode, setMode] = useState<Mode>("prompt");
   return (
     <>
       <PageHeader
         title="Inspector"
-        description="Run text through the same pipeline your apps use and see exactly why it was allowed, redacted or blocked. Every inspection is written to the audit log."
+        description={`Run text through the same pipeline your apps use and see exactly why it was allowed, redacted or blocked.${viewOnly ? "" : " Every inspection is written to the audit log."}`}
         actions={
           <Segmented<Mode>
             label="What to inspect"
@@ -81,6 +82,7 @@ export function PromptInspector({ publicMode = false, cta }: { publicMode?: bool
   const [learning, setLearning] = useState(false);
   const policy = useAsync(() => (publicMode ? Promise.resolve(null) : api.getPolicy().catch(() => null)), [publicMode]);
   const threshold = policy.data?.risk_threshold ?? 60;
+  const viewOnly = useViewOnly();
 
   const run = () => {
     if (!prompt.trim()) return;
@@ -123,6 +125,7 @@ export function PromptInspector({ publicMode = false, cta }: { publicMode?: bool
           {policy.data ? (
             <p className="text-[12.5px] text-pw-faint">
               Policy <b className="text-pw-text">{policy.data.action_mode}</b> at threshold <b className="text-pw-text">{policy.data.risk_threshold}</b>
+              {viewOnly && !publicMode && " · view-only key: not added to the audit log"}
             </p>
           ) : publicMode ? (
             <p className="text-[12.5px] text-pw-faint">Default policy · nothing you type here is stored</p>

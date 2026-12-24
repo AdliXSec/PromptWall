@@ -20,9 +20,10 @@ from fastapi import Depends, Header, HTTPException, Request, WebSocket, status
 from app.config import Settings
 from app.storage import DEFAULT_TENANT, Store
 
-Role = Literal["client", "admin", "operator"]
+Role = Literal["client", "admin", "viewer", "operator"]
 
-KEY_PREFIX = {"client": "pw_live_", "admin": "pw_admin_"}
+# A viewer key opens the whole console of one workspace, but cannot change, delete or store anything.
+KEY_PREFIX = {"client": "pw_live_", "admin": "pw_admin_", "viewer": "pw_view_"}
 
 
 @dataclass(frozen=True)
@@ -116,10 +117,30 @@ def require_admin(
         return Principal(DEFAULT_TENANT, "admin", None)
     principal = resolve_admin(settings, store, raw)
     if principal is None:
+        if _resolve_viewer(settings, store, raw):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Access limited: this key is view-only, so nothing was changed. Use an admin key to make changes.")
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Missing or invalid admin key (X-Admin-Key).")
     if principal.role == "operator":
         raise HTTPException(status.HTTP_403_FORBIDDEN, "The operator key manages workspaces; use a workspace admin key for workspace data.")
     return principal
+
+
+def _resolve_viewer(settings: Settings, store: Store, raw: str | None) -> Principal | None:
+    row = _db_key(store, raw)
+    if row and row["kind"] == "viewer" and (settings.multi_tenant or row["tenant_id"] == DEFAULT_TENANT):
+        return Principal(row["tenant_id"], "viewer", row["id"])
+    return None
+
+
+def require_viewer(
+    settings: Settings = Depends(get_settings),
+    store: Store = Depends(get_store),
+    x_admin_key: str | None = Header(default=None),
+    authorization: str | None = Header(default=None),
+) -> Principal:
+    """For endpoints that only read: a view-only key, or a workspace admin."""
+    viewer = _resolve_viewer(settings, store, x_admin_key or _bearer(authorization))
+    return viewer or require_admin(settings, store, x_admin_key, authorization)
 
 
 def require_operator(
@@ -145,7 +166,7 @@ def require_client(
     """An application calling the analysis API or the proxy. Admin keys are accepted too."""
     if x_promptwall_key:
         row = _db_key(store, x_promptwall_key)
-        if row and (settings.multi_tenant or row["tenant_id"] == DEFAULT_TENANT):
+        if row and row["kind"] != "viewer" and (settings.multi_tenant or row["tenant_id"] == DEFAULT_TENANT):
             return Principal(row["tenant_id"], "client", row["id"])
         if not settings.multi_tenant and any(_matches(x_promptwall_key, k) for k in settings.client_api_keys):
             return Principal(DEFAULT_TENANT, "client", _env_ref(x_promptwall_key))
@@ -161,6 +182,17 @@ def require_client(
     if not client_auth_on:
         return Principal(DEFAULT_TENANT, "client", None)
     raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Missing or invalid client key (X-PromptWall-Key).")
+
+
+def require_client_or_viewer(
+    settings: Settings = Depends(get_settings),
+    store: Store = Depends(get_store),
+    x_promptwall_key: str | None = Header(default=None),
+    x_admin_key: str | None = Header(default=None),
+) -> Principal:
+    """For the console's Inspector. A viewer's inspections must not be stored or learned from."""
+    viewer = None if x_promptwall_key else _resolve_viewer(settings, store, x_admin_key)
+    return viewer or require_client(settings, store, x_promptwall_key, x_admin_key)
 
 
 WS_SUBPROTOCOL = "promptwall.v1"
@@ -187,15 +219,15 @@ def _websocket_key(websocket: WebSocket) -> str | None:
     return websocket.query_params.get("token")
 
 
-def websocket_admin(websocket: WebSocket, settings: Settings, store: Store) -> Principal | None:
+def websocket_viewer(websocket: WebSocket, settings: Settings, store: Store) -> Principal | None:
     raw = _websocket_key(websocket)
     if not raw and _admin_open(settings, store):
         return Principal(DEFAULT_TENANT, "admin", None)
     try:
-        principal = resolve_admin(settings, store, raw)
+        principal = _resolve_viewer(settings, store, raw) or resolve_admin(settings, store, raw)
     except HTTPException:
         return None
-    return principal if principal and principal.role == "admin" else None
+    return principal if principal and principal.role in ("admin", "viewer") else None
 
 
 def client_ip(request: Request) -> str:

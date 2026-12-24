@@ -11,7 +11,7 @@ import {
   type ButtonHTMLAttributes,
   type ReactNode,
 } from "react";
-import type { ApiError } from "../lib/api";
+import { VIEW_ONLY_MESSAGE, useViewOnly, type ApiError } from "../lib/api";
 import type { Decision, Severity } from "../lib/types";
 
 /* motion vocabulary: arrive fast, settle long, never overshoot */
@@ -521,6 +521,16 @@ const ToastContext = createContext<(text: string, tone?: "ok" | "bad") => void>(
 
 export function useToast() {
   return useContext(ToastContext);
+}
+
+/** Call before a change: with a view-only key it says so and returns true. The server refuses too. */
+export function useChangeRefused(): () => boolean {
+  const toast = useToast();
+  const viewOnly = useViewOnly();
+  return () => {
+    if (viewOnly) toast(VIEW_ONLY_MESSAGE, "bad");
+    return viewOnly;
+  };
 }
 
 export function ToastProvider({ children }: { children: ReactNode }) {

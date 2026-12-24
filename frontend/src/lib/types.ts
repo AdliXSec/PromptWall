@@ -275,7 +275,7 @@ export interface Workspace {
 export interface ApiKey {
   id: string;
   tenant_id: string;
-  kind: "client" | "admin";
+  kind: "client" | "admin" | "viewer";
   prefix: string;
   label: string;
   created_at: string;
