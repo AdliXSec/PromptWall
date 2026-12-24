@@ -2,7 +2,7 @@ import { BrainCircuit, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
 import { LearnPatternForm } from "../components/Evidence";
-import { Button, CALM, Card, Count, EmptyState, ErrorBanner, PageHeader, Segmented, SeverityText, Sheet, Stat, Tag, cx, inputClass, useToast } from "../components/ui";
+import { Button, CALM, Card, Count, EmptyState, ErrorBanner, PageHeader, Segmented, SeverityText, Sheet, Stat, Tag, cx, inputClass, useChangeRefused, useToast } from "../components/ui";
 import { ApiError, api } from "../lib/api";
 import { useAsync } from "../lib/hooks";
 import { CATEGORIES, humanize } from "../lib/format";
@@ -12,6 +12,7 @@ type SourceFilter = "all" | "curated" | "learned";
 
 export function Patterns() {
   const toast = useToast();
+  const refused = useChangeRefused();
   const patterns = useAsync(() => api.listPatterns(), []);
   const [source, setSource] = useState<SourceFilter>("all");
   const [category, setCategory] = useState("");
@@ -38,6 +39,7 @@ export function Patterns() {
   }, [all]);
 
   const reload = () => {
+    if (refused()) return;
     setBusy("reload");
     setActionError(null);
     api
@@ -51,6 +53,7 @@ export function Patterns() {
   };
 
   const remove = (p: PatternEntry) => {
+    if (refused()) return;
     if (!window.confirm(`Delete learned pattern ${p.id}? It is removed from this workspace's threat memory.`)) return;
     setBusy(p.id);
     setActionError(null);

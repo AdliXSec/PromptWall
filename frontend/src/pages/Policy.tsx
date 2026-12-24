@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState, type ReactNode } from "react";
-import { Button, CALM, Card, ErrorBanner, PageHeader, Segmented, Spinner, Toggle, cx, useToast } from "../components/ui";
+import { Button, CALM, Card, ErrorBanner, PageHeader, Segmented, Spinner, Toggle, cx, useChangeRefused, useToast } from "../components/ui";
 import { ApiError, api } from "../lib/api";
 import { useAsync } from "../lib/hooks";
 import { PII_LABELS, PII_TYPES } from "../lib/format";
@@ -50,6 +50,7 @@ function Slider({ id, label, value, min, max, onChange, disabled, children }: { 
 
 export function Policy() {
   const toast = useToast();
+  const refused = useChangeRefused();
   const remote = useAsync(() => api.getPolicy(), []);
   const [draft, setDraft] = useState<FirewallPolicy | null>(null);
   const [saving, setSaving] = useState(false);
@@ -63,7 +64,7 @@ export function Policy() {
   const set = <K extends keyof FirewallPolicy>(key: K, value: FirewallPolicy[K]) => setDraft((d) => (d ? { ...d, [key]: value } : d));
 
   const save = () => {
-    if (!draft) return;
+    if (!draft || refused()) return;
     setSaving(true);
     setError(null);
     api

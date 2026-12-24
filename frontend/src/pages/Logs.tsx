@@ -13,7 +13,7 @@ import {
   SectionTitle,
   Timings,
 } from "../components/Evidence";
-import { Button, CALM, Card, DecisionBadge, EmptyState, ErrorBanner, Mono, PageHeader, Segmented, SeverityText, Sheet, Spinner, Tag, cx, inputClass, useToast } from "../components/ui";
+import { Button, CALM, Card, DecisionBadge, EmptyState, ErrorBanner, Mono, PageHeader, Segmented, SeverityText, Sheet, Spinner, Tag, cx, inputClass, useChangeRefused, useToast } from "../components/ui";
 import { api } from "../lib/api";
 import { navigate, useAsync } from "../lib/hooks";
 import { formatTime, ms, pct, truncate } from "../lib/format";
@@ -38,11 +38,13 @@ export function Logs({ selectedId }: { selectedId: number | null }) {
     return () => window.clearTimeout(id);
   }, [query]);
 
+  const refused = useChangeRefused();
   const logs = useAsync(() => api.listLogs({ decision, direction, severity, q: search, limit: PAGE_SIZE, offset: page * PAGE_SIZE }), [decision, direction, severity, search, page]);
   const total = logs.data?.total ?? 0;
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   const purge = () => {
+    if (refused()) return;
     const input = window.prompt("Delete audit log entries older than how many days? (0 deletes everything)", "30");
     if (input === null) return;
     const days = Number(input);

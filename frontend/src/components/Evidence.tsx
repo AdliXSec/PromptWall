@@ -16,7 +16,7 @@ import type {
   Severity,
   StageTimings,
 } from "../lib/types";
-import { Button, CALM, EXPO, ErrorBanner, Field, Mono, ScoreBar, Segmented, Tag, inputClass, useToast } from "./ui";
+import { Button, CALM, EXPO, ErrorBanner, Field, Mono, ScoreBar, Segmented, Tag, inputClass, useChangeRefused, useToast } from "./ui";
 
 export function SectionTitle({ children, count }: { children: string; count?: number }) {
   return (
@@ -392,6 +392,7 @@ export function LearnPatternForm({ sample, defaultCategory = "prompt_injection",
   const [description, setDescription] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
+  const refused = useChangeRefused();
   const [learnedId, setLearnedId] = useState<string | null>(null);
 
   if (learnedId) {
@@ -407,6 +408,7 @@ export function LearnPatternForm({ sample, defaultCategory = "prompt_injection",
       className="grid gap-3.5"
       onSubmit={(e) => {
         e.preventDefault();
+        if (refused()) return;
         setSaving(true);
         setError(null);
         api
