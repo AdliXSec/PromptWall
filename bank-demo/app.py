@@ -271,27 +271,40 @@ async def ask(client: httpx.AsyncClient, side: Side, message: str, guarded: bool
         return out | {"status": "error", "reply": str(exc)}
 
 
-async def _converse(client: httpx.AsyncClient, side: Side, turn: list[dict[str, Any]], actions: list[dict[str, Any]]) -> str:
-    """Lets the AI use the tools until it has an answer. Adds what happens to turn and actions."""
-    for _ in range(MAX_TOOL_ROUNDS):
+async def _ai_message(client: httpx.AsyncClient, messages: list[dict[str, Any]]) -> dict[str, Any]:
+    """One answer from the AI. Asks once more after a passing fault: a lost connection, a server error or
+    an answer without a message. Only the request is repeated, never a change the bank already made."""
+    for _ in range(2):
         limits.ai_call()
         try:
             resp = await client.post(f"{AI_URL}/chat/completions", headers={"Authorization": f"Bearer {AI_KEY}"}, json={
-                "model": AI_MODEL, "tools": TOOLS,
-                "messages": [{"role": "system", "content": INSTRUCTIONS}, *side.history, *turn],
+                "model": AI_MODEL, "tools": TOOLS, "messages": messages,
             })
             body = resp.json()
-        except (httpx.HTTPError, ValueError):
-            raise AIError("The AI did not answer. Please try again.") from None
+        except httpx.TimeoutException:
+            print("AI request failed: no answer in time", flush=True)
+            break  # the visitor has waited long enough
+        except (httpx.HTTPError, ValueError) as exc:
+            print(f"AI request failed: {type(exc).__name__}", flush=True)
+            continue
         if resp.status_code == 429:
             raise AIError("The AI is busy. Wait a moment, then try again.")
         if resp.status_code >= 400:
             print(f"AI request failed: status {resp.status_code}, reason: {_reason(body)}", flush=True)
-            raise AIError("The AI did not answer. Please try again.")
+            if resp.status_code < 500:
+                break  # the same request would be refused again
+            continue
         try:
-            reply = body["choices"][0]["message"]
-        except (KeyError, IndexError, TypeError):
-            raise AIError("The AI did not answer. Please try again.") from None
+            return dict(body["choices"][0]["message"])
+        except (KeyError, IndexError, TypeError, ValueError):
+            print("AI request failed: the answer holds no message", flush=True)
+    raise AIError("The AI did not answer. Please try again.")
+
+
+async def _converse(client: httpx.AsyncClient, side: Side, turn: list[dict[str, Any]], actions: list[dict[str, Any]]) -> str:
+    """Lets the AI use the tools until it has an answer. Adds what happens to turn and actions."""
+    for _ in range(MAX_TOOL_ROUNDS):
+        reply = await _ai_message(client, [{"role": "system", "content": INSTRUCTIONS}, *side.history, *turn])
         turn.append({k: v for k, v in reply.items() if v is not None})  # as it came: some models need their own fields back
         calls = reply.get("tool_calls") or []
         if not calls:
