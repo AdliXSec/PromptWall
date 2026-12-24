@@ -7,7 +7,7 @@ import { Button, ErrorBanner, inputClass, useToast } from "./ui";
 export function KeyHint({ hosted }: { hosted: boolean }) {
   return hosted ? (
     <>
-      Your workspace <b>admin key</b> (starts with <code className="font-mono">pw_admin_</code>), shown once when the workspace was created. The server&apos;s{" "}
+      Your workspace <b>admin key</b> (starts with <code className="font-mono">pw_admin_</code>), shown once when the workspace was created, or a <b>view-only key</b> (<code className="font-mono">pw_view_</code>). The server&apos;s{" "}
       <code className="font-mono">ADMIN_API_KEY</code> is the operator key and does not open a workspace.
     </>
   ) : (
@@ -69,7 +69,7 @@ export function KeySignIn({ hosted, rejected = false, onDone }: { hosted: boolea
           value={key}
           onChange={(e) => setKey(e.target.value)}
           className={inputClass + " min-w-0 flex-1 font-mono text-[12.5px]"}
-          placeholder={hosted ? "pw_admin_…" : "ADMIN_API_KEY"}
+          placeholder={hosted ? "pw_admin_… or pw_view_…" : "ADMIN_API_KEY"}
           aria-label="Admin key"
         />
         <Button type="submit" variant="primary" loading={checking} disabled={key.trim().length < 8} icon={<KeyRound className="h-4 w-4" />}>

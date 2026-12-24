@@ -59,6 +59,13 @@ export function saveSettings(next: ConnectionSettings): void {
   listeners.forEach((fn) => fn());
 }
 
+/** Signed in with a view-only key: every page opens, but the server refuses changes. */
+export function useViewOnly(): boolean {
+  return useSettings().adminKey.startsWith("pw_view_");
+}
+
+export const VIEW_ONLY_MESSAGE = "Access limited: this key is view-only, so nothing was changed.";
+
 export function useSettings(): ConnectionSettings {
   return useSyncExternalStore(
     (fn) => {
@@ -205,7 +212,7 @@ export const api = {
   workspace: () => request<Workspace>("/api/v1/workspace"),
   updateWorkspace: (changes: { name?: string; upstream_provider?: string }) => request<Workspace>("/api/v1/workspace", { method: "PATCH", body: changes }),
   listKeys: () => request<{ items: ApiKey[]; current_key_id: string | null }>("/api/v1/keys"),
-  createKey: (kind: "client" | "admin", label: string) => request<ApiKey & { key: string }>("/api/v1/keys", { body: { kind, label } }),
+  createKey: (kind: ApiKey["kind"], label: string) => request<ApiKey & { key: string }>("/api/v1/keys", { body: { kind, label } }),
   revokeKey: (id: string) => request<{ revoked: ApiKey }>(`/api/v1/keys/${encodeURIComponent(id)}`, { method: "DELETE" }),
 
   evaluate: (body: {

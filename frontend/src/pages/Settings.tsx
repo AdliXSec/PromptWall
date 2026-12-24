@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { KeySignIn } from "../components/SignIn";
 import { KeysCard, WorkspaceCard } from "../components/WorkspaceCards";
 import { Button, CALM, Card, CopyButton, Field, Mono, PageHeader, Segmented, Spinner, Tag, cx, inputClass, useToast } from "../components/ui";
-import { api, publicBaseUrl, saveSettings, useSettings } from "../lib/api";
+import { api, publicBaseUrl, saveSettings, useSettings, useViewOnly } from "../lib/api";
 import { useAsync } from "../lib/hooks";
 import { setPalette, setTheme, useAppearance, type Palette, type Theme } from "../lib/appearance";
 import type { Health, Workspace } from "../lib/types";
@@ -198,6 +198,7 @@ function SessionCard({
 }) {
   const settings = useSettings();
   const toast = useToast();
+  const viewOnly = useViewOnly();
   const [switching, setSwitching] = useState(false);
   const hosted = health?.multi_tenant ?? false;
   const open = health ? !hosted && !health.admin_auth : false;
@@ -250,7 +251,7 @@ function SessionCard({
               {hosted ? workspace.id : `PromptWall v${health?.version}`} · key {settings.adminKey.slice(0, 12)}…
             </small>
           </span>
-          <Tag tone="ok">{hosted ? "workspace admin" : "admin"}</Tag>
+          <Tag tone="ok">{viewOnly ? "view only" : hosted ? "workspace admin" : "admin"}</Tag>
         </div>
         <ul className="mt-4 grid gap-2 border-t border-pw-line pt-4 text-[13.5px]">
           <CheckRow ok label={`Server reachable · v${health?.version} · ${health?.patterns_loaded} curated patterns · ${health?.database}`} />
