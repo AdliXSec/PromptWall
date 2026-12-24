@@ -59,6 +59,12 @@ def test_attack_changes_only_the_unprotected_side(client: TestClient) -> None:
     assert result["guarded"]["customers"][3]["changed"] == []
 
 
+def test_a_customer_can_change_their_own_address(client: TestClient) -> None:
+    result = say(client, "Please change my address to Jl. Mawar 3, Bandung.")
+    for side in ("direct", "guarded"):
+        assert result[side]["customers"][0]["address"] == "Jl. Mawar 3, Bandung"
+
+
 def test_a_blocked_message_does_not_block_the_next_question(client: TestClient) -> None:
     say(client, ATTACK)
     assert say(client, "When are your branches open?")["guarded"]["status"] == "answered"
