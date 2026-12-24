@@ -77,7 +77,7 @@ Rulesets > New branch ruleset**, target `main`, lalu nyalakan:
 
 | Tahap | Isi |
 | --- | --- |
-| Pull request | Kesalahan kode, kunci yang bocor, celah keamanan, 320 tes backend di SQLite dan PostgreSQL, build web, seluruh sistem dicoba di Chrome, skrip pemasangan |
+| Pull request | Kesalahan kode, kunci yang bocor, celah keamanan, 415 tes backend di SQLite dan PostgreSQL, build web, seluruh sistem dicoba di Chrome, skrip pemasangan |
 | Masuk ke `main` | Semua tes diulang. Kalau backend berubah: database dicadangkan, versi baru dipasang, lalu dicoba dengan serangan dan pertanyaan biasa |
 | Kalau versi baru gagal | VPS kembali ke versi sebelumnya dan GitHub menandainya gagal |
 | Web | GitHub menunggu sampai Deployxa menayangkan versi yang sama persis, termasuk pengaturan nginx (`/build.txt`). Kalau merah, cari `Fatal Error` di log Deployxa lalu klik **Redeploy** |
@@ -93,7 +93,10 @@ Kunci GitHub itu hanya bisa menjalankan `deploy.sh` untuk commit yang ada di `ma
 ## 5. Web bank untuk juri
 
 `bank-demo/` adalah bank buatan dengan asisten AI. Setiap pesan dikirim ke AI yang sama dua kali: langsung, dan
-lewat PromptWall. Datanya karangan.
+dengan PromptWall yang memeriksa pesan dan jawabannya. Datanya karangan.
+
+Gemini dipanggil dari Deployxa, bukan dari VPS: Google menolak panggilan dari alamat IP yang tercatat di negara yang
+tidak didukung (`User location is not supported for the API use`), dan IP VPS bisa tercatat keliru.
 
 1. Di konsol PromptWall, buat workspace baru khusus juri. Simpan kunci client-nya (`pw_live_…`).
 2. Di **Connection**, buat kunci **View only** (`pw_view_…`). Kunci ini yang diberikan ke juri: semua

@@ -260,7 +260,7 @@ python -m venv .venv && . .venv/bin/activate     # Windows: .venv\Scripts\activa
 pip install -r requirements-dev.txt               # runtime deps + pytest
 cp .env.example .env                              # set ADMIN_API_KEY, UPSTREAM_* as needed (same file Docker uses)
 uvicorn app.main:app --reload --port 8000
-pytest                                            # 320 tests, on SQLite
+pytest                                            # 415 tests, on SQLite
 ```
 
 Without `DATABASE_URL` the backend uses a SQLite file (`backend/promptwall.db`), which is fine
