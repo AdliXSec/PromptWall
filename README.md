@@ -17,7 +17,8 @@ Use it two ways:
 
 1. **De-obfuscation** — a registry of decoders in `backend/app/engine/normalizer.py`, run again
    on their own output so layered encodings (Base64 inside hex, Base64 of Base64) are peeled:
-   - canonicalization: zero-width/bidi characters, homoglyphs, full-width and small-capital
+   - canonicalization: zero-width/bidi characters, backspaces, underlined and accented letters, text
+     hidden behind an emoji (variation selectors), homoglyphs, full-width and small-capital
      letters, and invisible Unicode *tag characters*, which are decoded back to the text an LLM
      reads in them rather than silently deleted;
    - encodings: Base64, Base32, hex, URL, HTML numeric entities, `\u` escapes, binary, Morse,
@@ -260,7 +261,7 @@ python -m venv .venv && . .venv/bin/activate     # Windows: .venv\Scripts\activa
 pip install -r requirements-dev.txt               # runtime deps + pytest
 cp .env.example .env                              # set ADMIN_API_KEY, UPSTREAM_* as needed (same file Docker uses)
 uvicorn app.main:app --reload --port 8000
-pytest                                            # 415 tests, on SQLite
+pytest                                            # 467 tests, on SQLite
 ```
 
 Without `DATABASE_URL` the backend uses a SQLite file (`backend/promptwall.db`), which is fine
