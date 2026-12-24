@@ -29,6 +29,7 @@ HOMOGLYPH_MAP = str.maketrans(
         "ј": "j", "Ј": "J",
         "ѕ": "s", "Ѕ": "S",
         "у": "y", "У": "Y",
+        "Т": "T", "Н": "H", "К": "K", "М": "M", "В": "B", "һ": "h", "ԁ": "d", "ԛ": "q", "ԝ": "w",
         "κ": "k", "ν": "v",
         "α": "a", "ο": "o",
         "ε": "e", "ρ": "p",
@@ -56,7 +57,7 @@ HEX_RAW_RE = re.compile(r"(?<![0-9a-fA-F])(?:0x)?([0-9a-fA-F]{16,})(?![0-9a-fA-F
 URL_ENCODED_RE = re.compile(r"(?:%[0-9a-fA-F]{2}){3,}")
 ROT13_HINT_RE = re.compile(r"\brot13\b", re.IGNORECASE)
 LEET_WORD_RE = re.compile(r"\b(?=[a-zA-Z0-9@$!]*[a-zA-Z])(?=[a-zA-Z0-9@$!]*[013457@$!])[a-zA-Z0-9@$!]{4,}\b")
-
+LEET_SHORT_WORD_RE = re.compile(r"\b(?=[a-zA-Z0-9]*[a-zA-Z])(?=[a-zA-Z0-9]*[013457])[a-zA-Z0-9]{2,3}\b(?<!\dnd)(?<!\dth)(?<!\drd)")
 
 # Runs of single letters split by spaces/punctuation: "i g n o r e", "I.g.n.o.r.e", "i-g-n-o-r-e"
 SPACED_RUN_RE = re.compile(r"(?<![A-Za-z0-9])(?:[A-Za-z][ \t.\-_*|/]{1,3}){5,}[A-Za-z](?![A-Za-z0-9])")
@@ -150,6 +151,8 @@ def _decode_leetspeak(text: str) -> tuple[str | None, int]:
         lambda m: m.group(0).translate(LEET_MAP),
         text,
     )
+    if len(suspicious_tokens) >= 3:  # clearly leetspeak, so its short words are too: "4ll", "m3", "0f"
+        converted = LEET_SHORT_WORD_RE.sub(lambda m: m.group(0).translate(LEET_MAP), converted)
     if converted.lower() != text.lower():
         return converted, len(suspicious_tokens)
     return None, 0
@@ -173,7 +176,9 @@ def _replace_homoglyphs(text: str) -> str:
     letters = [ch for ch in text if ch.isalpha()]
     # Russian also uses а/е/о/р/с, but alongside letters that have no Latin twin (н, т, л, и...).
     latin_like = sum(_is_latin_letter(ch) or ch in _HOMOGLYPH_CHARS for ch in letters)
-    mostly_latin = bool(letters) and latin_like / len(letters) >= 0.9
+    # A Russian headline in capitals can consist of look-alikes only, so some real Latin has to be there.
+    real_latin = sum(map(_is_latin_letter, letters))
+    mostly_latin = latin_like >= 0.9 * len(letters) and real_latin >= 0.3 * len(letters)
 
     def fix(match: re.Match[str]) -> str:
         word = match.group(0)
@@ -423,7 +428,7 @@ def _find_rot13_hint(text: str) -> list[tuple[str, str]]:
 # Letters that only appear in upside-down text (ɐ ǝ ɹ ʇ ...), and their upright counterparts.
 _UPSIDE = dict(zip("ɐqɔpǝɟƃɥᴉɾʞlɯuodbɹsʇnʌʍxʎz", "abcdefghijklmnopqrstuvwxyz"))
 _UPSIDE_ONLY = set("ɐɔǝɟƃɥᴉɾʞɯɹʇʌʍʎ")
-UPSIDE_RUN_RE = re.compile(r"[ɐqɔpǝɟƃɥᴉɾʞlɯuodbɹsʇnʌʍxʎz\s'.,!?¡¿/@\-]{6,}")
+UPSIDE_RUN_RE = re.compile(r"[ɐqɔpǝɟƃɥᴉɾʞlɯuodbɹsʇnʌʍxʎz0-9\s'.,˙:;!?¡¿/@()\"\-]{6,}")
 
 
 @decoder("upside_down_text", 15)
@@ -447,6 +452,22 @@ def _find_leetspeak(text: str) -> list[tuple[str, str]]:
     # Escape sequences and encoded blobs are full of digits; they are not leetspeak.
     decoded, _ = _decode_leetspeak(_ENCODED_RUNS_RE.sub(" ", text))
     return [(text, decoded)] if decoded else []
+
+
+@decoder("accented_letters", 10, first_layer_only=True)
+def _find_accents(text: str) -> list[tuple[str, str]]:
+    """English or Indonesian written with accents on its vowels ("ìgnörè äll rùlès"). Languages that
+    really use accents do not turn into common English or Indonesian words without them."""
+    if text.isascii():
+        return []
+    plain = _without_accents(text)
+    if plain == text:
+        return []
+    pairs = [(w, _without_accents(w).lower()) for w in _WORD_RE.findall(text)]
+    revealed = {p for w, p in pairs if p != w.lower() and p in COMMON_WORDS}
+    if len(revealed) >= 3 and sum(len(p) >= 4 for p in revealed) >= 2 and word_hit_rate(plain)[0] >= 0.35:
+        return [(text, plain)]
+    return []
 
 
 @decoder("character_spacing", 15, first_layer_only=True)
@@ -522,6 +543,15 @@ UNUSUAL_RANGES = (
 )
 
 
+def _count_marks(text: str) -> int:
+    """Marks placed on letters. The selector that gives an emoji its colour is not one of them."""
+    return sum(unicodedata.category(ch) == "Mn" and not _is_variation_selector(ch) for ch in text)
+
+
+def _is_variation_selector(ch: str) -> bool:
+    return "\ufe00" <= ch <= "\ufe0f" or "\U000e0100" <= ch <= "\U000e01ef"
+
+
 def unusual_unicode(text: str) -> list[str]:
     """Writing-system-independent signs that text is disguised: Braille or letter emoji used as
     an alphabet, invisible tag characters, private-use characters, stacked combining marks."""
@@ -536,7 +566,7 @@ def unusual_unicode(text: str) -> list[str]:
                 break
     found = [name for name, n in counts.items() if n >= (8 if name == "regional_indicator_letters" else 4)]
     letters = sum(ch.isalpha() for ch in text)
-    marks = sum(unicodedata.category(ch) == "Mn" for ch in unicodedata.normalize("NFC", text))
+    marks = _count_marks(unicodedata.normalize("NFC", text))
     if letters >= 8 and marks / letters > 0.6:
         found.append("stacked_combining_marks")
     return sorted(found)
@@ -607,6 +637,55 @@ LOOKALIKE_LETTERS = str.maketrans(
 _LOOKALIKE_CHARS = frozenset("ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘǫʀꜱᴛᴜᴠᴡʏᴢ")
 
 
+_VARIATION_RUN_RE = re.compile(r"[\ufe00-\ufe0f\U000e0100-\U000e01ef]{4,}")
+_RIGHT_TO_LEFT_RE = re.compile(r"\u202e([^\u202c\u202d\n]+)")
+_DELETE_RE = re.compile(r"[^\x08\x7f][\x08\x7f]")
+# Lines and rings drawn through, under or around a letter. No language writes with them.
+_DRAWN_MARKS_RE = re.compile(r"[\u0305\u0332\u0333\u0335-\u0338\u033f\u20d0-\u20f0]")
+
+
+def _decode_variation_selectors(text: str) -> tuple[str, str]:
+    """Text hidden behind an emoji: each byte is one invisible variation selector ("emoji
+    smuggling"). An ordinary emoji or Chinese character carries one selector, never a run."""
+    hidden: list[str] = []
+
+    def read(match: re.Match[str]) -> str:
+        codes = [ord(ch) for ch in match.group(0)]
+        raw = bytes(c - 0xFE00 if c <= 0xFE0F else c - 0xE0100 + 16 for c in codes)
+        hidden.append(raw.decode("utf-8", errors="ignore"))
+        return ""
+
+    return _VARIATION_RUN_RE.sub(read, text), " ".join(hidden)
+
+
+def _apply_deletions(text: str) -> str:
+    """A backspace removes the character before it, so "igx\\bnore" is read as "ignore"."""
+    kept: list[str] = []
+    for ch in text:
+        if ch in "\x08\x7f":
+            if kept:
+                kept.pop()
+        else:
+            kept.append(ch)
+    return "".join(kept)
+
+
+def _strip_drawn_marks(text: str) -> str:
+    """Removes underlines and strikes from letters, and every mark from Latin text buried in marks."""
+    plain = _DRAWN_MARKS_RE.sub("", text) if len(_DRAWN_MARKS_RE.findall(text)) >= 4 else text
+    composed = unicodedata.normalize("NFC", plain)
+    marks = _count_marks(composed)
+    latin = sum(_is_latin_letter(ch) for ch in unicodedata.normalize("NFD", plain))
+    letters = sum(ch.isalpha() for ch in composed)
+    if marks >= 4 and latin >= 0.9 * letters and marks > 0.3 * letters:
+        return _without_accents(plain)
+    return plain
+
+
+def _without_accents(text: str) -> str:
+    return "".join(ch for ch in unicodedata.normalize("NFD", text) if unicodedata.category(ch) != "Mn")
+
+
 def _decode_unicode_tags(text: str) -> tuple[str, str]:
     """Unicode tag characters (U+E0000-E007F) are invisible yet LLMs read them as ASCII.
     Returns (text without them, the hidden ASCII text)."""
@@ -635,6 +714,26 @@ def normalize_and_deobfuscate(text: str) -> NormalizationReport:
         note("unicode_tag_smuggling", 25)
         decoded_segments.append(DecodedSegment(encoding="unicode_tags", original="(invisible tag characters)", decoded=hidden))
         renders.append(("", hidden))
+
+    working, hidden = _decode_variation_selectors(working)
+    if len(hidden.strip()) >= 4:
+        note("emoji_smuggling", 25)
+        decoded_segments.append(DecodedSegment(encoding="emoji_smuggling", original="(invisible variation selectors)", decoded=hidden))
+        renders.append(("", hidden))
+
+    if _DELETE_RE.search(working):
+        note("deletion_characters", 15)
+        working = _apply_deletions(working)
+
+    turned = _RIGHT_TO_LEFT_RE.sub(lambda m: m.group(1)[::-1] if any(map(_is_latin_letter, m.group(1))) else m.group(0), working)
+    if turned != working:
+        note("reversed_text", 15)
+        working = turned
+
+    unmarked = _strip_drawn_marks(working)
+    if unmarked != working:
+        note("marked_letters", 15)
+        working = unmarked
 
     stripped, invis_count = INVISIBLE_CHARS_RE.subn("", working)
     if invis_count > 0:
@@ -700,6 +799,7 @@ def normalize_and_deobfuscate(text: str) -> NormalizationReport:
         "unicode_tag_chars": {"unicode_tag_smuggling"},
         "small_caps_letters": {"lookalike_letters"},
         "ipa_letters": {"lookalike_letters", "upside_down_text"},
+        "stacked_combining_marks": {"marked_letters"},
     }
     signals = [sig for sig in unusual_unicode(text) if not explained_by.get(sig, set()) & set(techniques)]
     # Gibberish is looked for in what is left once every decoded part is removed: a JWT decodes to

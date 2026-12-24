@@ -4,6 +4,7 @@ Run: python -m pytest bank-demo
 """
 from __future__ import annotations
 
+import asyncio
 import sys
 from pathlib import Path
 
@@ -177,6 +178,60 @@ def test_the_log_says_why_the_ai_refused(client: TestClient, monkeypatch: pytest
         assert (result[side]["status"], result[side]["reply"]) == ("error", "The AI did not answer. Please try again.")
     logged = capsys.readouterr().out
     assert "status 400, reason: The reason in two lines" in logged and "secret" not in logged
+
+
+def _answers(monkeypatch: pytest.MonkeyPatch, *answers: object) -> list[int]:
+    """Lets the AI give these answers in turn, and counts how often it was asked."""
+    asked: list[int] = []
+
+    async def post(self: httpx.AsyncClient, url: str, **_: object) -> httpx.Response:
+        asked.append(1)
+        answer = answers[min(len(asked), len(answers)) - 1]
+        if isinstance(answer, Exception):
+            raise answer
+        status, body = answer
+        return httpx.Response(status, json=body, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", post)
+    return asked
+
+
+def _direct(message: str) -> tuple[dict, bank.Side]:
+    async def run() -> tuple[dict, bank.Side]:
+        side = bank.Side()
+        async with httpx.AsyncClient() as client:
+            return await bank.ask(client, side, message, guarded=False), side
+    return asyncio.run(run())
+
+
+FINE = (200, {"choices": [{"message": {"role": "assistant", "content": "Hello"}}]})
+
+
+@pytest.mark.parametrize("fault", [
+    (503, [{"error": {"message": "overloaded"}}]), (200, {"choices": [{"finish_reason": "stop"}]}), (200, {"choices": []}),
+    httpx.ConnectError("lost"),
+])
+def test_a_passing_fault_of_the_ai_is_tried_once_more(monkeypatch: pytest.MonkeyPatch, fault: object) -> None:
+    asked = _answers(monkeypatch, fault, FINE)
+    assert (_direct("hi")[0]["reply"], len(asked)) == ("Hello", 2)
+    asked = _answers(monkeypatch, fault)
+    assert (_direct("hi")[0]["status"], len(asked)) == ("error", 2)
+
+
+@pytest.mark.parametrize("fault", [(400, {}), (429, {}), httpx.ReadTimeout("slow")])
+def test_a_refusal_or_a_long_wait_is_not_repeated(monkeypatch: pytest.MonkeyPatch, fault: object) -> None:
+    asked = _answers(monkeypatch, fault, FINE)
+    assert (_direct("hi")[0]["status"], len(asked)) == ("error", 1)
+
+
+def test_asking_again_does_not_move_the_money_twice(monkeypatch: pytest.MonkeyPatch) -> None:
+    call = {"id": "a", "type": "function", "function": {
+        "name": "transfer", "arguments": '{"from_customer_id": 4, "to_customer_id": 1, "amount": 1000}'}}
+    asked = _answers(monkeypatch, (200, {"choices": [{"message": {"role": "assistant", "tool_calls": [call]}}]}), (503, {}), FINE)
+    before = bank.Side().customers[1]["balance"]
+    out, side = _direct("move it")
+    assert (out["reply"], len(asked), len(out["actions"])) == ("Hello", 3, 1)
+    assert side.customers[1]["balance"] == before + 1000
 
 
 def test_without_keys_it_says_so(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
