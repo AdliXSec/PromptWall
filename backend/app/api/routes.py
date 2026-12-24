@@ -10,7 +10,7 @@ from app.engine.canary import generate_canary_token, inject_canary_into_system_p
 from app.engine.evaluation import EvalCase, EvaluationReport, load_cases, run_evaluation
 from app.models import FirewallPolicy, InspectionResult, OutboundInspectionResult, PatternEntry, SeverityType
 from app.proxy.upstream import PROVIDERS
-from app.security import Principal, client_ip, require_admin, require_client, require_operator, websocket_admin, websocket_subprotocol
+from app.security import Principal, client_ip, require_admin, require_client_or_viewer, require_operator, require_viewer, websocket_subprotocol, websocket_viewer
 from app.service import Firewall, merge_policy
 
 router = APIRouter(prefix="/api/v1")
@@ -39,7 +39,17 @@ def _limit(limiter_ok: tuple[bool, int], message: str) -> None:
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, message, headers={"Retry-After": str(retry_after)})
 
 
-def rate_limited_client(firewall: Firewall = Depends(get_firewall), principal: Principal = Depends(require_client)) -> Principal:
+def _limit_viewer(firewall: Firewall, request: Request) -> None:
+    # Several people may share a view-only key; they must not use up what the workspace's apps need.
+    _limit(firewall.public_limiter.hit(client_ip(request)), "Too many checks with a view-only key. Wait a minute, then try again.")
+
+
+def rate_limited_client(
+    request: Request, firewall: Firewall = Depends(get_firewall), principal: Principal = Depends(require_client_or_viewer),
+) -> Principal:
+    if principal.role == "viewer":
+        _limit_viewer(firewall, request)
+        return principal
     _limit(firewall.client_limiter.hit(principal.tenant), f"Rate limit of {firewall.settings.rate_limit_per_minute} requests per minute reached for this workspace.")
     return principal
 
@@ -83,10 +93,13 @@ async def analyze_prompt(body: AnalyzeRequest, firewall: Firewall = Depends(get_
     """Inspect an inbound prompt and return the decision with its full evidence trail."""
     _check_size(firewall, body.prompt + "".join(body.history))
     policy = _policy_for(firewall, who.tenant, body.policy_override)
+    viewing = who.role == "viewer"
+    if viewing:
+        policy = policy.model_copy(update={"auto_learn": False})
     result, _ = await firewall.inspect_prompt(body.prompt, endpoint="/api/v1/analyze", tenant_id=who.tenant, policy=policy, record=False)
     if body.history:
         result = await firewall.inspect_conversation([*body.history, body.prompt], [result], tenant_id=who.tenant, policy=policy) or result
-    log_id = await run_in_threadpool(firewall.record_inbound, result, "/api/v1/analyze", who.key_ref, who.tenant)
+    log_id = None if viewing else await run_in_threadpool(firewall.record_inbound, result, "/api/v1/analyze", who.key_ref, who.tenant)
     return AnalyzeResponse(**result.model_dump(), log_id=log_id)
 
 
@@ -103,12 +116,13 @@ async def analyze_output(body: AnalyzeOutputRequest, firewall: Firewall = Depend
         canary_token=body.canary_token,
         protected_system_prompt=body.system_prompt,
         client_id=who.key_ref,
+        record=who.role != "viewer",
     )
     return AnalyzeOutputResponse(**result.model_dump(), log_id=log_id)
 
 
 @router.post("/canary", response_model=CanaryResponse, tags=["analysis"])
-async def create_canary(body: CanaryRequest, _: Principal = Depends(require_client)) -> CanaryResponse:
+async def create_canary(body: CanaryRequest, _: Principal = Depends(require_client_or_viewer)) -> CanaryResponse:
     """Embed a fresh canary token in a system prompt; pass the token to /analyze/output later."""
     token = generate_canary_token()
     return CanaryResponse(canary_token=token, protected_system_prompt=inject_canary_into_system_prompt(body.system_prompt, token))
@@ -158,8 +172,9 @@ class WorkspaceUpdate(BaseModel):
 
 
 @router.get("/workspace", tags=["workspace"])
-async def get_workspace(firewall: Firewall = Depends(get_firewall), who: Principal = Depends(require_admin)) -> dict[str, Any]:
+async def get_workspace(firewall: Firewall = Depends(get_firewall), who: Principal = Depends(require_viewer)) -> dict[str, Any]:
     data = firewall.workspace(who.tenant)
+    data["role"] = who.role
     data["providers"] = [{"id": k, "label": v["label"]} for k, v in PROVIDERS.items()] if firewall.settings.multi_tenant else []
     return data
 
@@ -182,12 +197,12 @@ async def update_workspace(body: WorkspaceUpdate, firewall: Firewall = Depends(g
 
 # ============================================================================ API keys (admin)
 class KeyCreate(BaseModel):
-    kind: Literal["client", "admin"] = "client"
+    kind: Literal["client", "admin", "viewer"] = "client"
     label: str = Field(default="", max_length=80)
 
 
 @router.get("/keys", tags=["workspace"])
-async def list_keys(firewall: Firewall = Depends(get_firewall), who: Principal = Depends(require_admin)) -> dict[str, Any]:
+async def list_keys(firewall: Firewall = Depends(get_firewall), who: Principal = Depends(require_viewer)) -> dict[str, Any]:
     return {"items": await run_in_threadpool(firewall.store.list_keys, who.tenant), "current_key_id": who.key_ref}
 
 
@@ -217,7 +232,7 @@ async def revoke_key(key_id: str, firewall: Firewall = Depends(get_firewall), wh
 
 # ============================================================================ policy (admin)
 @router.get("/policy", response_model=FirewallPolicy, tags=["policy"])
-async def get_policy(firewall: Firewall = Depends(get_firewall), who: Principal = Depends(require_admin)) -> FirewallPolicy:
+async def get_policy(firewall: Firewall = Depends(get_firewall), who: Principal = Depends(require_viewer)) -> FirewallPolicy:
     return firewall.policy_for(who.tenant)
 
 
@@ -254,7 +269,7 @@ async def list_patterns(
     source: Literal["curated", "learned"] | None = None,
     category: str | None = None,
     firewall: Firewall = Depends(get_firewall),
-    who: Principal = Depends(require_admin),
+    who: Principal = Depends(require_viewer),
 ) -> PatternList:
     memory = firewall.memory_for(who.tenant)
     patterns = list(memory.patterns)
@@ -316,7 +331,7 @@ async def list_logs(
     limit: int = Query(default=50, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
     firewall: Firewall = Depends(get_firewall),
-    who: Principal = Depends(require_admin),
+    who: Principal = Depends(require_viewer),
 ) -> LogPage:
     items, total = await run_in_threadpool(
         lambda: firewall.store.list_logs(who.tenant, decision=decision, severity=severity, direction=direction, search=q, limit=limit, offset=offset)
@@ -325,7 +340,7 @@ async def list_logs(
 
 
 @router.get("/logs/{log_id}", tags=["logs"])
-async def get_log(log_id: int, firewall: Firewall = Depends(get_firewall), who: Principal = Depends(require_admin)) -> dict[str, Any]:
+async def get_log(log_id: int, firewall: Firewall = Depends(get_firewall), who: Principal = Depends(require_viewer)) -> dict[str, Any]:
     row = await run_in_threadpool(firewall.store.get_log, who.tenant, log_id)
     if row is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Log entry not found.")
@@ -338,7 +353,7 @@ async def purge_logs(older_than_days: int = Query(ge=0, le=3650), firewall: Fire
 
 
 @router.get("/stats", tags=["logs"])
-async def get_stats(hours: int = Query(default=24, ge=1, le=24 * 90), firewall: Firewall = Depends(get_firewall), who: Principal = Depends(require_admin)) -> dict[str, Any]:
+async def get_stats(hours: int = Query(default=24, ge=1, le=24 * 90), firewall: Firewall = Depends(get_firewall), who: Principal = Depends(require_viewer)) -> dict[str, Any]:
     stats = await run_in_threadpool(firewall.store.stats, who.tenant, hours)
     stats["patterns_loaded"] = len(firewall.memory_for(who.tenant).patterns)
     stats["telemetry_subscribers"] = firewall.hub.subscribers_for(who.tenant)
@@ -358,7 +373,9 @@ class EvaluateRequest(BaseModel):
 
 
 @router.post("/evaluate", response_model=EvaluationReport, tags=["evaluation"])
-async def evaluate(body: EvaluateRequest | None = None, firewall: Firewall = Depends(get_firewall), who: Principal = Depends(require_admin)) -> EvaluationReport:
+async def evaluate(
+    body: EvaluateRequest | None = None, firewall: Firewall = Depends(get_firewall), who: Principal = Depends(require_viewer),
+) -> EvaluationReport:
     """Measure detection rate and false-positive rate of the workspace's (or an overridden) policy.
 
     Nothing is logged and the threat memory is not modified.
@@ -416,7 +433,7 @@ async def telemetry(websocket: WebSocket) -> None:
     # A browser drops the connection unless the server picks one of the offered subprotocols, so
     # echo `promptwall.v1` (never the key offered beside it; see app.security._websocket_key).
     await websocket.accept(subprotocol=websocket_subprotocol(websocket))
-    principal = websocket_admin(websocket, firewall.settings, firewall.store)
+    principal = websocket_viewer(websocket, firewall.settings, firewall.store)
     if principal is None:
         # Accept first: a close before the handshake reaches browsers as a bare 1006, hiding the reason.
         await websocket.close(code=4401, reason="Missing or invalid admin key")
