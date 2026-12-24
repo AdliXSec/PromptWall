@@ -7,7 +7,7 @@ COPY . .
 # Empty base URL: the console talks to the API on its own origin through nginx.
 ARG VITE_API_BASE_URL=""
 ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
-RUN npm run build
+RUN npm run build && sh docker/build-id.sh > /tmp/build.txt && mv /tmp/build.txt dist/build.txt
 
 FROM nginx:1.30-alpine-slim
 # Security fixes published after the base image was built. The pipeline scans the result.

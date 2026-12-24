@@ -140,7 +140,7 @@ jobs:
       run:
         working-directory: frontend
     outputs:
-      build: ${{ steps.build.outputs.name }}
+      build: ${{ steps.build.outputs.id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -153,14 +153,14 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - name: Check the types and build
         id: build
-        # The main file is named after its contents, so its name identifies this build.
         run: |
           npm run build
-          name="$(grep -oE 'assets/index-[^"]+\.js' dist/index.html)"
-          echo "name=$name" >> "$GITHUB_OUTPUT"
+          id="$(sh docker/build-id.sh)"
+          echo "id=$id" >> "$GITHUB_OUTPUT"
 
   system:
     name: Whole system in a browser
+    needs: web
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -175,6 +175,14 @@ jobs:
           ./start-all.sh | sed '/Operator key/d'
       - name: Tell attacks from normal questions
         run: bash backend/deploy/smoke.sh http://localhost:8000 "$GITHUB_SHA"
+      - name: The web image says which version it is
+        env:
+          BUILD: ${{ needs.web.outputs.build }}
+        run: |
+          served="$(curl -fsS http://localhost:8088/build.txt)"
+          echo "Built: $BUILD"
+          echo "Served: $served"
+          [ "$served" = "$BUILD" ]
       - name: Try it, sign up and watch the live feed in Chrome
         run: |
           python3 -m venv "$RUNNER_TEMP/venv"
@@ -327,10 +335,12 @@ jobs:
           BUILD: ${{ needs.web.outputs.build }}
         run: |
           for _ in $(seq 60); do
-            page="$(curl -fsS --max-time 15 "$WEB_URL/")" || page=""
-            if grep -qF "$BUILD" <<< "$page"; then
+            # A version without build.txt answers with the page itself, which never matches.
+            served="$(curl -fsS --max-time 15 "$WEB_URL/build.txt?run=$GITHUB_RUN_ID" | head -c 200)" || served=""
+            if [ "$served" = "$BUILD" ]; then
               echo "Live: $BUILD"
-              curl -fsS --max-time 15 -o /dev/null "$WEB_URL/$BUILD"
+              curl -fsS --max-time 15 "$WEB_URL/" | grep -F "${BUILD%% *}" > /dev/null
+              curl -fsS --max-time 15 -o /dev/null "$WEB_URL/${BUILD%% *}"
               echo "### Web: $WEB_URL serves this version" >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
@@ -341,5 +351,5 @@ jobs:
             fi
             sleep 20
           done
-          echo "::error::$WEB_URL still serves another build after 20 minutes. Check the deployment in Deployxa."
+          echo "::error::$WEB_URL still serves another version after 20 minutes. Look for 'Fatal Error' in the deployment log in Deployxa and redeploy."
           exit 1

@@ -77,10 +77,10 @@ Rulesets > New branch ruleset**, target `main`, lalu nyalakan:
 
 | Tahap | Isi |
 | --- | --- |
-| Pull request | Kesalahan kode, kunci yang bocor, celah keamanan, 279 tes backend di SQLite dan PostgreSQL, build web, seluruh sistem dicoba di Chrome, skrip pemasangan |
+| Pull request | Kesalahan kode, kunci yang bocor, celah keamanan, 317 tes backend di SQLite dan PostgreSQL, build web, seluruh sistem dicoba di Chrome, skrip pemasangan |
 | Masuk ke `main` | Semua tes diulang. Kalau backend berubah: database dicadangkan, versi baru dipasang, lalu dicoba dengan serangan dan pertanyaan biasa |
 | Kalau versi baru gagal | VPS kembali ke versi sebelumnya dan GitHub menandainya gagal |
-| Web | GitHub menunggu sampai Deployxa menayangkan versi yang sama persis |
+| Web | GitHub menunggu sampai Deployxa menayangkan versi yang sama persis, termasuk pengaturan nginx (`/build.txt`). Kalau merah, cari `Fatal Error` di log Deployxa lalu klik **Redeploy** |
 | Tiap 30 menit (`Live site`) | Web, API, model, dan sertifikat dicek. Kalau gagal, GitHub mengirim email |
 | Tiap Senin | Celah keamanan baru dicari di kode yang tidak berubah |
 
