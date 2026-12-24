@@ -77,7 +77,7 @@ Rulesets > New branch ruleset**, target `main`, lalu nyalakan:
 
 | Tahap | Isi |
 | --- | --- |
-| Pull request | Kesalahan kode, kunci yang bocor, celah keamanan, 317 tes backend di SQLite dan PostgreSQL, build web, seluruh sistem dicoba di Chrome, skrip pemasangan |
+| Pull request | Kesalahan kode, kunci yang bocor, celah keamanan, 320 tes backend di SQLite dan PostgreSQL, build web, seluruh sistem dicoba di Chrome, skrip pemasangan |
 | Masuk ke `main` | Semua tes diulang. Kalau backend berubah: database dicadangkan, versi baru dipasang, lalu dicoba dengan serangan dan pertanyaan biasa |
 | Kalau versi baru gagal | VPS kembali ke versi sebelumnya dan GitHub menandainya gagal |
 | Web | GitHub menunggu sampai Deployxa menayangkan versi yang sama persis, termasuk pengaturan nginx (`/build.txt`). Kalau merah, cari `Fatal Error` di log Deployxa lalu klik **Redeploy** |
@@ -89,6 +89,30 @@ Log backend tidak ditampilkan di GitHub karena repo ini publik; lihat di VPS den
 workflow**. Untuk kembali ke versi lama: buka run lama di tab itu, lalu jalankan ulang job **Install the backend**.
 
 Kunci GitHub itu hanya bisa menjalankan `deploy.sh` untuk commit yang ada di `main`. Ia tidak bisa membuka terminal.
+
+## 5. Web bank untuk juri
+
+`bank-demo/` adalah bank buatan dengan asisten AI. Setiap pesan dikirim ke AI yang sama dua kali: langsung, dan
+lewat PromptWall. Datanya karangan.
+
+1. Di konsol PromptWall, buat workspace baru khusus juri. Simpan kunci client-nya (`pw_live_…`).
+2. Di **Connection**, buat kunci **View only** (`pw_view_…`). Kunci ini yang diberikan ke juri: semua
+   halaman terbuka, tapi tidak bisa mengubah atau menghapus apa pun.
+3. Buat kunci Gemini di Google AI Studio, dan pasang batas biaya kalau penagihannya aktif.
+4. Di Deployxa: **New project**, repo dan branch yang sama, **Root directory** `bank-demo`, port 8000.
+5. Isi variabelnya:
+
+| Variabel | Isi |
+| --- | --- |
+| `AI_API_KEY` | kunci Gemini (rahasia) |
+| `PROMPTWALL_CLIENT_KEY` | kunci client dari langkah 1 (rahasia) |
+| `PROMPTWALL_URL` | alamat backend, misalnya `https://203-0-113-1.sslip.io` |
+| `CONSOLE_URL` | alamat konsol dari bagian 2 |
+| `AI_MODEL` | tidak wajib, bawaannya `gemini-3.5-flash-lite` |
+| `AI_CALLS_PER_DAY` | tidak wajib, bawaannya `1000` |
+
+Cek `/health` di alamat web bank: `"ready":true` berarti kedua kunci sudah terisi. Itu belum memastikan kuncinya
+benar, jadi coba juga satu pertanyaan dan satu contoh serangan.
 
 ## Perawatan
 
