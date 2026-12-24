@@ -361,6 +361,9 @@ async def get_stats(hours: int = Query(default=24, ge=1, le=24 * 90), firewall: 
 
 
 # ============================================================================ evaluation (admin)
+VIEWER_MAX_CASES = 200
+
+
 class EvaluateRequest(BaseModel):
     attacks: list[EvalCase] | None = Field(default=None, max_length=2000, description="Custom attack prompts; defaults to the built-in corpus.")
     benign: list[EvalCase] | None = Field(default=None, max_length=2000, description="Custom benign prompts; defaults to the built-in corpus.")
@@ -381,6 +384,11 @@ async def evaluate(
     Nothing is logged and the threat memory is not modified.
     """
     body = body or EvaluateRequest()
+    custom = [*(body.attacks or []), *(body.benign or [])]
+    if who.role == "viewer" and len(custom) > VIEWER_MAX_CASES:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"A view-only key can evaluate up to {VIEWER_MAX_CASES} texts of its own.")
+    for case in custom:
+        _check_size(firewall, case.prompt)
     eval_dir = firewall.settings.eval_dir
     attacks = body.attacks
     benign = body.benign
@@ -401,7 +409,13 @@ async def evaluate(
         if body.include_obfuscation:
             benign += load_cases(eval_dir / "obfuscation_benign.jsonl", "benign")
     policy = _policy_for(firewall, who.tenant, body.policy_override)
-    return await run_in_threadpool(run_evaluation, firewall.pipeline_for(who.tenant), attacks, benign, policy)
+    _limit((not firewall.evaluating, 5), "Another evaluation is running on this server. Try again in a moment.")
+    _limit(firewall.evaluation_limiter.hit(who.tenant), "Too many evaluations in this workspace. Wait a minute, then try again.")
+    firewall.evaluating = True
+    try:
+        return await run_in_threadpool(run_evaluation, firewall.pipeline_for(who.tenant), attacks, benign, policy)
+    finally:
+        firewall.evaluating = False
 
 
 # ============================================================================ platform (operator, hosted mode)

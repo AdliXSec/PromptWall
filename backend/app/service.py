@@ -108,6 +108,8 @@ class Firewall:
         self.client_limiter = RateLimiter(settings.rate_limit_per_minute, 60)
         self.public_limiter = RateLimiter(settings.public_rate_limit_per_minute, 60)
         self.signup_limiter = RateLimiter(settings.signup_rate_limit_per_hour, 3600)
+        self.evaluation_limiter = RateLimiter(settings.evaluations_per_minute, 60)
+        self.evaluating = False  # one at a time: an evaluation keeps the CPU busy that apps are waiting for
         self.memory_for(DEFAULT_TENANT)  # index the default workspace at startup
 
     def _build_pipeline(self, memory: ThreatMemoryEngine) -> SecurityPipeline:

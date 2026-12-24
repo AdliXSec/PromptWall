@@ -12,6 +12,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from app.api import routes
 from app.config import Settings
 from app.main import create_app
 from app.storage import Store
@@ -159,6 +160,43 @@ def test_view_only_key_reads_but_changes_nothing(hosted: TestClient) -> None:
     key_id = next(k["id"] for k in hosted.get("/api/v1/keys", headers=a["admin"]).json()["items"] if k["kind"] == "viewer")
     assert hosted.delete(f"/api/v1/keys/{key_id}", headers=a["admin"]).status_code == 200
     assert hosted.get("/api/v1/logs", headers=view).status_code == 401
+
+
+def test_evaluations_cannot_keep_the_server_busy(hosted: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    a, b = signup(hosted, "Acme"), signup(hosted, "Globex")
+    view = {"X-Admin-Key": hosted.post("/api/v1/keys", headers=a["admin"], json={"kind": "viewer"}).json()["key"]}
+
+    def run(headers: dict[str, str], attacks: int = 1, prompt: str = "hi") -> httpx.Response:
+        cases = {"attacks": [{"id": str(i), "prompt": prompt} for i in range(attacks)], "benign": []}
+        return hosted.post("/api/v1/evaluate", headers=headers, json=cases)
+
+    # Refused requests do not count.
+    assert run(view, attacks=201).status_code == 422
+    assert run(a["admin"], prompt="x" * (hosted.app.state.settings.max_prompt_chars + 1)).status_code == 413
+    # One at a time, for all workspaces together. Asked while the first is still running:
+    during: list[httpx.Response] = []
+    real = routes.run_evaluation
+
+    def slow(*args: Any) -> Any:
+        if not during:
+            during.append(run(b["admin"]))
+        return real(*args)
+
+    monkeypatch.setattr(routes, "run_evaluation", slow)
+    assert run(a["admin"]).status_code == 200
+    assert during[0].status_code == 429 and "Another evaluation" in during[0].json()["detail"]
+    # Three a minute per workspace, whichever key is used.
+    assert run(a["admin"], attacks=201).status_code == 200
+    assert run(view).status_code == 200
+    refused = run(view)
+    assert refused.status_code == 429 and int(refused.headers["Retry-After"]) > 0
+    assert run(b["admin"]).status_code == 200
+    # A failed evaluation does not block the next one.
+    monkeypatch.setattr(routes, "run_evaluation", lambda *args: 1 / 0)
+    with pytest.raises(ZeroDivisionError):
+        run(b["admin"])
+    monkeypatch.setattr(routes, "run_evaluation", real)
+    assert run(b["admin"]).status_code == 200
 
 
 def test_databases_from_before_view_only_keys_are_upgraded(tmp_path: Path) -> None:
