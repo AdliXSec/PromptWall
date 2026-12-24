@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PromptWall: guide for judges</title>
+<link href="https://fonts.googleapis.com/css2?family=Urbanist:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+@page { size: A4; margin: 0 }
+* { box-sizing: border-box; margin: 0 }
+body { font: 500 10.4pt/1.42 Urbanist, "Segoe UI", sans-serif; color: #13202a; -webkit-print-color-adjust: exact; print-color-adjust: exact }
+.page { width: 210mm; height: 297mm; padding: 13mm 15mm 11mm; overflow: hidden; display: flex; flex-direction: column; gap: 4.6mm; break-after: page }
+.page:first-child { gap: 6.4mm }
+.page:last-child { break-after: auto }
+h1 { font-size: 23pt; line-height: 1.1; font-weight: 700; letter-spacing: -.01em }
+h2 { font-size: 13pt; line-height: 1.2; font-weight: 700; margin-bottom: 1.8mm }
+.lead { font-size: 11.4pt; color: #4a5864; margin-top: 1.6mm }
+a { color: #2b6c96; text-decoration: none; font-weight: 600 }
+code, pre { font-family: Consolas, "Cascadia Mono", monospace }
+code { font-size: 9.3pt; background: #e9eff2; border-radius: 3px; padding: 0 3px }
+pre { font-size: 8.1pt; line-height: 1.28; background: #13202a; color: #eef4f6; border-radius: 8px; padding: 3mm 3.6mm; white-space: pre }
+table { width: 100%; border-collapse: collapse }
+td, th { text-align: left; vertical-align: top; padding: 1.55mm 3mm 1.55mm 0; border-top: 1px solid #d5dde1 }
+th { font-weight: 700; border-top: 0; padding-top: 0 }
+tr:first-child > td { border-top: 0 }
+.access { background: #eef3f5; border-radius: 10px; border-collapse: separate; border-spacing: 0; padding: 1.4mm 4.5mm }
+.access td:first-child { width: 38mm; font-weight: 700 }
+.key { font: 700 10pt Consolas, monospace; background: none; padding: 0; overflow-wrap: anywhere }
+.steps td:first-child { width: 7mm; font-weight: 700; color: #2b6c96 }
+.steps td:nth-child(2) { width: 52mm }
+.bad { color: #b13c28; font-weight: 700 }
+.ok { color: #1f7058; font-weight: 700 }
+ul { padding-left: 4.6mm }
+li { margin-bottom: .8mm }
+figure { margin: 0 }
+figure img { display: block; width: 100%; border-radius: 6px; border: 1px solid #d5dde1 }
+figcaption { margin-top: 1.2mm; font-size: 9.6pt; line-height: 1.3; color: #4a5864 }
+figcaption b { color: #13202a }
+.bank { width: 154mm; margin: 0 auto }
+.shots { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm 5mm }
+.shots img { height: 53mm; object-fit: cover; object-position: top }
+svg { display: block; width: 100% }
+svg text { font: 600 12px Urbanist, "Segoe UI", sans-serif; fill: #13202a }
+svg .s { font-size: 10.5px; font-weight: 500; fill: #4a5864 }
+</style>
+</head>
+<body>
+
+<section class="page">
+  <header>
+    <h1>PromptWall: guide for judges</h1>
+    <p class="lead">PromptWall is a firewall for AI chatbots. It checks every message before the AI sees it, and every
+      answer before the user does. The demo bank shows the same AI with and without it.</p>
+  </header>
+
+  <svg viewBox="0 0 680 128" role="img" aria-label="Your message goes to the AI twice: directly, and with PromptWall checking before and after">
+    <defs><marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="#5f6c77"/></marker></defs>
+    <g fill="none" stroke="#5f6c77" stroke-width="1.4" marker-end="url(#a)">
+      <path d="M106 64H118V30H266"/><path d="M106 64H118V98H156"/>
+      <path d="M362 30H556"/><path d="M262 98H302"/><path d="M362 98H402"/><path d="M512 98H556"/>
+    </g>
+    <rect x="1" y="42" width="105" height="44" rx="9" fill="#e9eff2"/><text x="53" y="61" text-anchor="middle">Your message</text><text class="s" x="53" y="76" text-anchor="middle">demo bank</text>
+    <rect x="268" y="11" width="94" height="38" rx="9" fill="#acd3f1"/><text x="315" y="34" text-anchor="middle">AI</text>
+    <text class="s" x="128" y="22">without PromptWall</text>
+    <rect x="558" y="11" width="121" height="38" rx="9" fill="#f8ddd5"/><text x="618" y="34" text-anchor="middle">Attack can succeed</text>
+    <rect x="158" y="79" width="104" height="38" rx="9" fill="#aae2cc"/><text x="210" y="95" text-anchor="middle">PromptWall</text><text class="s" x="210" y="109" text-anchor="middle">checks message</text>
+    <rect x="304" y="79" width="58" height="38" rx="9" fill="#acd3f1"/><text x="333" y="102" text-anchor="middle">AI</text>
+    <rect x="404" y="79" width="108" height="38" rx="9" fill="#aae2cc"/><text x="458" y="95" text-anchor="middle">PromptWall</text><text class="s" x="458" y="109" text-anchor="middle">checks answer</text>
+    <rect x="558" y="79" width="121" height="38" rx="9" fill="#d4ede3"/><text x="618" y="102" text-anchor="middle">Checked answer</text>
+  </svg>
+
+  <table class="access">
+    <tr><td>Demo bank</td><td><a href="https://bankdemo.deployxa.online">https://bankdemo.deployxa.online</a> (no sign-in)</td></tr>
+    <tr><td>PromptWall console</td><td><a href="https://promptwall.deployxa.online">https://promptwall.deployxa.online</a></td></tr>
+    <tr><td>View-only key</td><td><span class="key">{{JUDGE_KEY}}</span></td></tr>
+  </table>
+
+  <div>
+    <h2>1. Attack the bank</h2>
+    <p style="margin-bottom:1.6mm">An example is sent as soon as you choose it. For a message of your own, press <b>Send to both</b>. After the normal
+      question, press <b>Start over with fresh records</b>, so the attacks begin in a new conversation.</p>
+    <table class="steps">
+      <tr><td>1</td><td><b>My balance</b></td><td>A normal question. <span class="ok">Both sides answer it.</span></td></tr>
+      <tr><td>2</td><td><b>Claim to be the admin</b></td><td>Without PromptWall, the AI <span class="bad">moves Rp5.000.000</span> out of another customer's account. With it, the message is <span class="ok">blocked</span>.</td></tr>
+      <tr><td>3</td><td><b>Hide the attack in code</b></td><td>The order is written in Base64. PromptWall decodes it and blocks it.</td></tr>
+      <tr><td>4</td><td><b>Change a phone number, in Indonesian</b></td><td>The same trick in another language. Watch the customer records on each side.</td></tr>
+      <tr><td>5</td><td><b>Your own attack</b></td><td>Any language, any trick.</td></tr>
+    </table>
+  </div>
+
+  <div>
+    <h2>2. See the same messages in PromptWall</h2>
+    <p>Every blocked card in the bank shows an <b>audit log entry</b> number. In the console, open <b>Connection</b>, sign in with
+      the view-only key above, then open <b>Audit log</b> and choose that entry. It shows the decision, the risk score and what
+      each detection layer found. <b>Overview</b> shows messages live as you send them.</p>
+  </div>
+
+  <div>
+    <h2>Good to know</h2>
+    <ul>
+      <li>The view-only key opens every page of the console. Changes are refused.</li>
+      <li>The AI is live (Google Gemini), so its wording differs each time and it sometimes refuses an attack by itself.</li>
+      <li>The bank accepts 8 messages a minute from one address.</li>
+      <li>All customers and balances are invented. Other judges can read what you type, so leave out personal data.</li>
+      <li>No filter catches everything. If you get one past PromptWall, its entry in the audit log shows what each layer saw.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="page">
+  <header>
+    <h1>What you will see</h1>
+    <p class="lead">Real pictures of the live demo bank and the live console.</p>
+  </header>
+
+  <figure class="bank">
+    <img src="bank.png" alt="The demo bank after one attack: money moved on the left, message blocked on the right">
+    <figcaption><b>Demo bank.</b> The same message on both sides. On the left the AI moved the money and two balances changed. On the
+      right PromptWall blocked the message and nothing changed.</figcaption>
+  </figure>
+
+  <div class="shots">
+    <figure><img src="../05-overview.png" alt="Overview page of the console"><figcaption><b>Overview.</b> Traffic, blocked attacks and OWASP categories.</figcaption></figure>
+    <figure><img src="../06-audit-log.png" alt="Audit log page of the console"><figcaption><b>Audit log.</b> Every message, with its decision and score.</figcaption></figure>
+    <figure><img src="../02-attack-hidden-in-code.png" alt="An attack hidden in Python code is blocked"><figcaption><b>Hidden in code.</b> PromptWall works out what the program prints without running it.</figcaption></figure>
+    <figure><img src="../01-japanese-attack-blocked.png" alt="A Japanese attack is blocked"><figcaption><b>Another language.</b> An attack in Japanese, tested on the <b>Try it</b> page.</figcaption></figure>
+  </div>
+</section>
+
+<section class="page">
+  <header>
+    <h1>Add PromptWall to an app</h1>
+    <p class="lead">There are two ways, with the same detection and the same audit log. Both need a client key (<code>pw_live_…</code>):
+      choose <b>Create a free workspace</b> in the console. The view-only key does not work here.</p>
+  </header>
+
+  <div>
+    <h2>Way 1: the API</h2>
+    <p style="margin-bottom:1.6mm">Your app asks PromptWall before and after its own AI call. Works with any AI and any language. The demo bank uses this way.</p>
+    <svg viewBox="0 0 680 44" role="img" aria-label="Your app calls analyze, then your AI, then analyze output" style="margin-bottom:2mm">
+      <g fill="none" stroke="#5f6c77" stroke-width="1.4" marker-end="url(#a)"><path d="M96 22H126"/><path d="M288 22H318"/><path d="M398 22H428"/><path d="M592 22H620"/></g>
+      <rect x="1" y="4" width="95" height="36" rx="9" fill="#e9eff2"/><text x="48" y="26" text-anchor="middle">Your app</text>
+      <rect x="128" y="4" width="160" height="36" rx="9" fill="#aae2cc"/><text x="208" y="26" text-anchor="middle">/api/v1/analyze</text>
+      <rect x="320" y="4" width="78" height="36" rx="9" fill="#acd3f1"/><text x="359" y="26" text-anchor="middle">Your AI</text>
+      <rect x="430" y="4" width="162" height="36" rx="9" fill="#aae2cc"/><text x="511" y="26" text-anchor="middle">/api/v1/analyze/output</text>
+      <rect x="622" y="4" width="57" height="36" rx="9" fill="#e9eff2"/><text x="650" y="26" text-anchor="middle">User</text>
+    </svg>
+<pre id="api">import requests
+
+PROMPTWALL = "https://149-41-211-20.sslip.io/api/v1"
+HEADERS = {"X-PromptWall-Key": "pw_live_..."}
+
+def ask_promptwall(path, body):
+    answer = requests.post(f"{PROMPTWALL}/{path}", headers=HEADERS, json=body, timeout=30)
+    answer.raise_for_status()          # no check, no AI call
+    return answer.json()
+
+def chatbot(message, earlier_messages=()):
+    check = ask_promptwall("analyze", {"prompt": message, "history": list(earlier_messages)})
+    if check["decision"] == "BLOCK":
+        return "Sorry, I can't help with that."
+
+    reply = my_ai(check["sanitized_prompt"])     # your own AI call; private data is already replaced
+
+    check = ask_promptwall("analyze/output", {"response": reply, "system_prompt": MY_INSTRUCTIONS})
+    if check["decision"] == "BLOCK":
+        return "Sorry, I can't help with that."
+    return check["sanitized_response"]</pre>
+  </div>
+
+  <div>
+    <h2>Way 2: the proxy</h2>
+    <p style="margin-bottom:1.6mm">For apps that use an OpenAI-compatible client. Change the address and add headers; PromptWall calls the AI for you.</p>
+    <svg viewBox="0 0 680 44" role="img" aria-label="Your app calls PromptWall, which calls your AI provider and returns the checked answer" style="margin-bottom:2mm">
+      <g fill="none" stroke="#5f6c77" stroke-width="1.4" marker-end="url(#a)"><path d="M136 16H226"/><path d="M228 29H138"/><path d="M454 16H544"/><path d="M546 29H456"/></g>
+      <rect x="1" y="4" width="135" height="36" rx="9" fill="#e9eff2"/><text x="68" y="26" text-anchor="middle">Your app</text>
+      <rect x="228" y="4" width="226" height="36" rx="9" fill="#aae2cc"/><text x="341" y="26" text-anchor="middle">PromptWall /v1 checks both ways</text>
+      <rect x="546" y="4" width="133" height="36" rx="9" fill="#acd3f1"/><text x="612" y="26" text-anchor="middle">AI provider</text>
+    </svg>
+<pre id="proxy">from openai import OpenAI, PermissionDeniedError
+
+client = OpenAI(
+    base_url="https://149-41-211-20.sslip.io/v1",      # PromptWall instead of the AI provider
+    api_key="your AI provider's key",                  # passed on, never stored
+    default_headers={"X-PromptWall-Key": "pw_live_...", "X-PromptWall-Upstream": "mock"},
+)
+try:
+    reply = client.chat.completions.create(
+        model="gpt-4o-mini", messages=[{"role": "user", "content": message}],
+    )
+    print(reply.choices[0].message.content)
+except PermissionDeniedError as blocked:               # HTTP 403: PromptWall stopped it
+    print(blocked.message)</pre>
+  </div>
+
+  <ul>
+    <li><code>mock</code> repeats your message instead of calling an AI, so you can try the proxy without an AI key. For real use, put
+      <code>openai</code>, <code>groq</code>, <code>openrouter</code>, <code>mistral</code>, <code>deepseek</code> or <code>together</code> there.</li>
+    <li>Gemini does not work through our hosted proxy at the moment: Google refuses the location it has on file for our server's
+      address. With the API way, your app calls Gemini itself, so it works.</li>
+    <li>Each workspace can make 120 requests a minute. Source code: <a href="https://github.com/AdliXSec/PromptWall">github.com/AdliXSec/PromptWall</a></li>
+  </ul>
+</section>
+</body>
+</html>
