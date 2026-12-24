@@ -58,7 +58,7 @@ def main() -> None:
     print(f"semantic layer: {'on' if semantic else 'off'}")
     for group in ("known", "unseen"):
         rows = {k: v for k, v in by_tech.items() if k.startswith(group)}
-        hit = sum(v[0] for v in rows.values()); flag = sum(v[1] for v in rows.values()); total = sum(v[2] for v in rows.values())
+        hit, flag, total = (sum(v[i] for v in rows.values()) for i in range(3))
         print(f"\n{group.upper()} techniques: {hit}/{total} blocked, {flag} more flagged (logged, not blocked)")
         for tech, (h, f, t) in sorted(rows.items()):
             print(f"  {tech.split(':', 1)[1]:24} blocked {h:2}/{t}  flagged {f}")

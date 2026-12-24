@@ -5,7 +5,7 @@
 #   --remove-data  also delete the PostgreSQL volume: every workspace, key, policy,
 #                  learned pattern and audit log is permanently lost.
 set -uo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")" || exit 1
 
 printf '\033[36m==> Stopping console\033[0m\n'
 docker compose -f frontend/docker-compose.yml down

@@ -28,7 +28,10 @@ services:
     networks: [internal]
 
   backend:
-    build: .
+    build:
+      context: .
+      args:
+        APP_COMMIT: "${APP_COMMIT:-}"
     image: promptwall-backend:latest
     restart: unless-stopped
     env_file: .env

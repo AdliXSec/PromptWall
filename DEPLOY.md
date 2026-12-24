@@ -2,7 +2,7 @@
 
 | Bagian | Tempat | Update otomatis |
 | --- | --- | --- |
-| Web (`frontend/`) | Deployxa | Dari GitHub, diatur di Deployxa |
+| Web (`frontend/`) | Deployxa | Deployxa memasang setiap perubahan di `main`, lalu GitHub Actions memastikan versinya benar |
 | Backend, database, HTTPS (`backend/`) | VPS Ubuntu 24.04, RAM 4 GB | GitHub Actions: tes dulu, baru dipasang |
 
 Browser membuka web dari Deployxa, lalu memanggil backend di VPS langsung lewat HTTPS.
@@ -52,7 +52,7 @@ bash promptwall/backend/deploy/deploy.sh
 Berhasil kalau baris terakhirnya berisi `"status":"ok"` dan `intent_model` berstatus `ready`. Cek juga dari
 browser: `https://203-0-113-1.sslip.io/health`.
 
-## 4. CI/CD backend
+## 4. CI/CD
 
 Di GitHub: **Settings > Environments > New environment**, beri nama `deploy`, lalu isi di dalamnya. Datanya dari
 langkah 3.
@@ -64,10 +64,29 @@ langkah 3.
 | Environment variables | `VPS_HOST_KEY` | Baris `ssh-ed25519 AAAA...` |
 | Environment secrets | `VPS_SSH_KEY` | Semua baris kunci, dari `-----BEGIN` sampai `END ... -----` |
 
-Setelah itu, setiap perubahan `backend/` yang masuk ke `main` akan dites di SQLite dan PostgreSQL, lalu dipasang.
-Kalau tes gagal, tidak ada yang dipasang. Kalau versi baru tidak mau jalan, VPS kembali ke versi sebelumnya dan
-GitHub menandainya gagal. Log backend tidak ditampilkan di GitHub karena repo ini publik; lihat di VPS dengan
-`cat ~/promptwall-logs/last-failure.log`. Untuk memasang tanpa perubahan kode: tab **Actions > Backend > Run workflow**.
+### Kunci `main` supaya hanya kode yang lolos tes yang bisa masuk
+
+Langkah ini penting karena Deployxa langsung memasang apa pun yang masuk ke `main`. Di GitHub: **Settings > Rules >
+Rulesets > New branch ruleset**, target `main`, lalu nyalakan:
+
+- **Require a pull request before merging** (jumlah persetujuan: 0, karena kamu bekerja sendiri)
+- **Require status checks to pass**, pilih `All checks passed`
+- **Block force pushes**
+
+### Yang terjadi pada setiap perubahan
+
+| Tahap | Isi |
+| --- | --- |
+| Pull request | Kesalahan kode, kunci yang bocor, celah keamanan, 279 tes backend di SQLite dan PostgreSQL, build web, seluruh sistem dicoba di Chrome, skrip pemasangan |
+| Masuk ke `main` | Semua tes diulang. Kalau backend berubah: database dicadangkan, versi baru dipasang, lalu dicoba dengan serangan dan pertanyaan biasa |
+| Kalau versi baru gagal | VPS kembali ke versi sebelumnya dan GitHub menandainya gagal |
+| Web | GitHub menunggu sampai Deployxa menayangkan versi yang sama persis |
+| Tiap 30 menit (`Live site`) | Web, API, model, dan sertifikat dicek. Kalau gagal, GitHub mengirim email |
+| Tiap Senin | Celah keamanan baru dicari di kode yang tidak berubah |
+
+Log backend tidak ditampilkan di GitHub karena repo ini publik; lihat di VPS dengan
+`cat ~/promptwall-logs/last-failure.log`. Untuk memasang ulang tanpa perubahan kode: tab **Actions > CI/CD > Run
+workflow**. Untuk kembali ke versi lama: buka run lama di tab itu, lalu jalankan ulang job **Install the backend**.
 
 Kunci GitHub itu hanya bisa menjalankan `deploy.sh` untuk commit yang ada di `main`. Ia tidak bisa membuka terminal.
 
@@ -79,8 +98,14 @@ Jalankan di VPS, di folder `promptwall`:
 # log backend
 docker logs --tail 100 promptwall-backend-backend-1
 
-# backup database
-docker exec promptwall-backend-postgres-1 pg_dump -U promptwall promptwall > backup.sql
+# backup database ke ~/promptwall-backups (14 terbaru disimpan; juga dibuat sebelum setiap pemasangan)
+bash backend/deploy/backup.sh
+
+# backup otomatis setiap hari jam 02.00 UTC (cukup dijalankan sekali)
+(crontab -l 2>/dev/null; echo "0 2 * * * bash $PWD/backend/deploy/backup.sh daily >> $HOME/promptwall-backup.log 2>&1") | crontab -
+
+# kembalikan sebuah backup: MENIMPA semua data sekarang
+docker exec -i promptwall-backend-postgres-1 pg_restore -U promptwall -d promptwall --clean --if-exists < NAMA_FILE.dump
 ```
 
 - **Alamat web berubah:** ubah `CORS_ORIGINS` di `backend/.env`, lalu jalankan `bash backend/deploy/deploy.sh`. Beberapa
@@ -89,3 +114,5 @@ docker exec promptwall-backend-postgres-1 pg_dump -U promptwall promptwall > bac
   ubah `PROMPTWALL_BACKEND` di Deployxa dan deploy ulang web-nya.
 - **Jangan ubah `POSTGRES_PASSWORD`** setelah pemasangan pertama, karena database tetap memakai yang lama.
 - `backend/.env` di VPS berisi kunci operator (`ADMIN_API_KEY`). Jangan dibagikan atau ditampilkan di video.
+- **Backup tersimpan di VPS yang sama.** Salin sesekali ke laptop: `scp -r ubuntu@203.0.113.1:promptwall-backups .`
+- **Mengubah pustaka Python:** ubah `requirements.txt`, lalu buat ulang kedua file `.lock` dengan perintah di baris atas file itu.

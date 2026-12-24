@@ -1,0 +1,345 @@
+# From a change to the live site:
+#
+#   code ─┐
+#   dependencies ─┤
+#   backend (SQLite, PostgreSQL) ─┼─> All checks passed ─┬─> Install the backend, then test it live
+#   web ─┤                        (required to merge)    └─> Confirm the live web is the new build
+#   whole system in a browser ─┘
+#
+# Pull requests stop at "All checks passed". The web itself is installed by Deployxa, which watches
+# main; the backend is installed on the server by backend/deploy/deploy.sh. Setup: DEPLOY.md.
+# Actions are pinned to exact commits, so a hijacked tag cannot run here.
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "23 2 * * 1" # Mondays: newly published security holes in unchanged code
+  workflow_dispatch: # also installs the backend again, changed or not
+
+permissions:
+  contents: read
+
+# A newer push replaces a pull request's run. On main, runs wait for each other.
+concurrency:
+  group: ci-cd-${{ github.event_name == 'schedule' && 'schedule' || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  WEB_URL: https://promptwall.deployxa.online
+  TRIVY: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+
+defaults:
+  run:
+    shell: bash # also stops when a command inside a pipe fails
+
+jobs:
+  code:
+    name: Code and secrets
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # secrets are searched in the whole history
+          persist-credentials: false
+      - name: Python mistakes
+        run: pipx run ruff==0.17.8 check --output-format=github backend/app backend/tests backend/scripts test
+      - name: Shell script mistakes
+        run: shellcheck --severity=warning backend/deploy/*.sh test/deploy/*.sh start-all.sh stop-all.sh
+      - name: Install, go back and back up, with a stand-in for Docker
+        run: bash test/deploy/deploy_test.sh
+      - name: Workflow mistakes
+        run: >-
+          docker run --rm -v "$PWD:/repo:ro" -w /repo
+          rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color
+      - name: Leaked keys
+        run: >-
+          docker run --rm -v "$PWD:/repo:ro"
+          ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+          git /repo --config /repo/.gitleaks.toml --redact --no-banner --verbose
+
+  dependencies:
+    name: Known holes in dependencies
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Backend
+        # CVE-2026-137940 (Pillow) has no fixed version yet. Pillow only comes along with fastembed;
+        # PromptWall never opens an image. Remove the exception once there is a fix.
+        run: >-
+          pipx run pip-audit==2.10.1 --disable-pip --require-hashes -r backend/requirements.lock
+          --ignore-vuln CVE-2026-137940
+      - name: Web (what visitors receive)
+        working-directory: frontend
+        run: npm audit --omit=dev
+
+  backend:
+    name: Backend on ${{ matrix.database }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - database: SQLite
+            url: ""
+          - database: PostgreSQL
+            url: postgresql://promptwall:pwtest@localhost:5432/promptwall
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: promptwall
+          POSTGRES_PASSWORD: pwtest
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U promptwall" --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements-dev.lock
+      - run: pip install --require-hashes -r requirements-dev.lock
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: backend/models
+          key: semantic-model-${{ hashFiles('backend/app/config.py', 'backend/requirements.txt') }}
+          restore-keys: semantic-model-
+      - name: Get the multilingual model
+        run: |
+          python - <<'PY'
+          from app.config import Settings
+          from app.engine.semantic import SemanticEncoder
+          s = Settings()
+          encoder = SemanticEncoder.shared(s.semantic_model, s.semantic_model_dir, True, 2)
+          assert encoder.load(), encoder.error
+          PY
+      - name: Test
+        run: python -m pytest -q
+        env:
+          PROMPTWALL_TEST_PG_URL: ${{ matrix.url }}
+
+  web:
+    name: Web
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    outputs:
+      build: ${{ steps.build.outputs.name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: Check the types and build
+        id: build
+        # The main file is named after its contents, so its name identifies this build.
+        run: |
+          npm run build
+          name="$(grep -oE 'assets/index-[^"]+\.js' dist/index.html)"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+  system:
+    name: Whole system in a browser
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and start everything, like start-all.sh does for a user
+        run: |
+          sed 's/^MULTI_TENANT=.*/MULTI_TENANT=true/' backend/.env.example > backend/.env
+          export APP_COMMIT="$GITHUB_SHA"
+          # Its summary shows the operator key. It only works here, but keys do not belong in logs.
+          ./start-all.sh | sed '/Operator key/d'
+      - name: Tell attacks from normal questions
+        run: bash backend/deploy/smoke.sh http://localhost:8000 "$GITHUB_SHA"
+      - name: Try it, sign up and watch the live feed in Chrome
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q -r test/e2e/requirements.txt
+          "$RUNNER_TEMP/venv/bin/python" test/e2e/console_test.py http://localhost:8088
+      - name: Save the database and read it back
+        run: |
+          PROMPTWALL_BACKUPS="$RUNNER_TEMP/backups" bash backend/deploy/backup.sh pipeline
+          docker exec -i promptwall-backend-postgres-1 pg_restore -U promptwall -d promptwall \
+            --clean --if-exists --exit-on-error < "$(ls "$RUNNER_TEMP"/backups/*.dump)"
+          bash backend/deploy/smoke.sh http://localhost:8000
+      - name: An update of the backend loses no requests
+        # The production Caddy in front, then a restart like deploy.sh causes.
+        run: |
+          docker run -d --name caddy-test --network promptwall-backend_internal -p 8081:80 \
+            -e API_DOMAIN=http://localhost -v "$PWD/backend/deploy:/etc/caddy:ro" caddy:2-alpine
+          curl -fsS --retry 10 --retry-all-errors --retry-delay 1 -o /dev/null http://localhost:8081/health
+          docker restart promptwall-backend-backend-1 &
+          restart=$!
+          for _ in $(seq 40); do
+            curl -fsS --max-time 90 -o /dev/null http://localhost:8081/health
+            sleep 0.5
+          done
+          wait "$restart"
+          docker rm -f caddy-test
+      - name: Known holes in the images
+        # Lists the serious ones and stops for critical ones, if there is a fix to install.
+        run: |
+          scan() {
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v trivy:/root/.cache "$TRIVY" \
+              image --quiet --scanners vuln --ignore-unfixed "$@"
+          }
+          for image in promptwall-backend:latest promptwall-console:latest; do
+            scan --severity HIGH,CRITICAL "$image"
+            scan --severity CRITICAL --exit-code 1 --format json --output /dev/null "$image"
+          done
+      - name: What went wrong
+        if: failure()
+        run: |
+          docker compose -f backend/docker-compose.yml logs --no-color --tail 100 backend || true
+          docker compose -f frontend/docker-compose.yml logs --no-color --tail 50 || true
+
+  passed:
+    name: All checks passed
+    needs: [code, dependencies, backend, web, system]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every check must have succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for result in $RESULTS; do
+            [ "$result" = success ] || { echo "Results: $RESULTS"; exit 1; }
+          done
+
+  deploy-backend:
+    name: Install the backend
+    needs: passed
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    # Its variables and secret are readable in the steps below, not in the "if" above.
+    environment:
+      name: deploy
+      url: ${{ steps.plan.outputs.api }}/docs
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # Never cut an installation off halfway.
+    concurrency:
+      group: deploy-backend
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # to compare with the version that is running
+          persist-credentials: false
+      - name: Is there something to install?
+        id: plan
+        env:
+          HOST: ${{ vars.VPS_HOST }}
+        run: |
+          # The web tells the browser where the API is, so ask it: that is the address that counts.
+          api="$(curl -fsS --retry 5 --retry-all-errors --max-time 20 "$WEB_URL/config.js" | sed -nE 's/.*"(https:[^"]+)".*/\1/p')"
+          [ -n "$api" ] || { echo "::error::$WEB_URL/config.js names no https:// API address."; exit 1; }
+          running="$(curl -fsS --retry 3 --max-time 20 "$api/health" | jq -r '.commit // empty')" || running=""
+          install=true
+          if [ -z "$HOST" ]; then
+            echo "::warning::Not installed: VPS_HOST is missing in the environment 'deploy' (see DEPLOY.md)."
+            install=false
+          elif [ "$GITHUB_EVENT_NAME" = push ] && git cat-file -e "$running^{commit}" 2>/dev/null &&
+              git diff --quiet "$running" "$GITHUB_SHA" -- backend ':!backend/tests'; then
+            echo "The server already runs this backend (${running:0:7})."
+            install=false
+          fi
+          { echo "api=$api"; echo "install=$install"; } >> "$GITHUB_OUTPUT"
+      - name: Install this commit on the server
+        if: steps.plan.outputs.install == 'true'
+        env:
+          API: ${{ steps.plan.outputs.api }}
+          HOST: ${{ vars.VPS_HOST }}
+          SSH_USER: ${{ vars.VPS_USER }}
+          HOST_KEY: ${{ vars.VPS_HOST_KEY }}
+          SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          (umask 077 && printf '%s\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/deploy)
+          printf '%s %s\n' "$HOST" "$HOST_KEY" > ~/.ssh/known_hosts
+          install_commit() {
+            ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+                -o ServerAliveInterval=30 "$SSH_USER@$HOST" "$GITHUB_SHA"
+          }
+          install_commit
+          # The server starts with the deploy.sh of the version it had. If that one was too old to
+          # name the commit, run the deploy.sh that has just been installed.
+          running="$(curl -fsS --retry 5 --retry-all-errors --max-time 20 "$API/health" | jq -r '.commit // empty')"
+          [ "$running" = "$GITHUB_SHA" ] || install_commit
+      - name: Test the live backend
+        if: steps.plan.outputs.install == 'true'
+        env:
+          API: ${{ steps.plan.outputs.api }}
+          EXPECT_INTENT: 1
+        run: |
+          bash backend/deploy/smoke.sh "$API" "$GITHUB_SHA"
+          headers="$(curl -fsS --max-time 20 -o /dev/null -D - -H "Origin: $WEB_URL" "$API/health" | tr -d '\r')"
+          grep -qix "access-control-allow-origin: $WEB_URL" <<< "$headers" ||
+            { echo "::error::The backend does not accept calls from $WEB_URL (CORS_ORIGINS)."; exit 1; }
+          echo "ok  the web may call it"
+      - name: Summary
+        if: always()
+        env:
+          API: ${{ steps.plan.outputs.api }}
+          INSTALL: ${{ steps.plan.outputs.install }}
+        run: |
+          {
+            echo "### Backend"
+            echo "- Address: $API"
+            echo "- Installed in this run: ${INSTALL:-no}"
+            echo "- Result: ${{ job.status }}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  verify-web:
+    name: Confirm the live web
+    needs: [passed, web]
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Wait until Deployxa serves this build
+        env:
+          BUILD: ${{ needs.web.outputs.build }}
+        run: |
+          for _ in $(seq 60); do
+            page="$(curl -fsS --max-time 15 "$WEB_URL/")" || page=""
+            if grep -qF "$BUILD" <<< "$page"; then
+              echo "Live: $BUILD"
+              curl -fsS --max-time 15 -o /dev/null "$WEB_URL/$BUILD"
+              echo "### Web: $WEB_URL serves this version" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            newest="$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" refs/heads/main | cut -f1)"
+            if [ -n "$newest" ] && [ "$newest" != "$GITHUB_SHA" ]; then
+              echo "::notice::main has moved on; the run for ${newest:0:7} checks the web."
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "::error::$WEB_URL still serves another build after 20 minutes. Check the deployment in Deployxa."
+          exit 1

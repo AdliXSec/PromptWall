@@ -8,8 +8,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-COPY requirements.txt .
-RUN pip install -r requirements.txt
+# The exact versions the tests ran with (requirements.txt only says what is needed).
+COPY requirements.lock .
+RUN pip install --require-hashes -r requirements.lock
 
 # The multilingual semantic model (~240 MB, Apache-2.0) is baked into the image, so a running
 # container never downloads anything and prompts never leave it.
@@ -47,6 +48,10 @@ EXPOSE 8000
 # start-period covers loading the semantic model (a few seconds) before the first request.
 HEALTHCHECK --interval=15s --timeout=3s --start-period=120s --retries=3 \
     CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).status == 200 else 1)"
+
+# The commit this image was built from, shown in /health. Last, because it changes with every build.
+ARG APP_COMMIT=""
+ENV APP_COMMIT=$APP_COMMIT
 
 # --proxy-headers: trust X-Forwarded-* from the console's nginx in front of it.
 CMD ["sh", "-c", "exec uvicorn app.main:app --host \"$HOST\" --port \"$PORT\" --proxy-headers --forwarded-allow-ips='*'"]

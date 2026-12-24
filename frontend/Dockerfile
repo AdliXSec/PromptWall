@@ -9,7 +9,9 @@ ARG VITE_API_BASE_URL=""
 ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
 RUN npm run build
 
-FROM nginx:1.27-alpine
+FROM nginx:1.30-alpine-slim
+# Security fixes published after the base image was built. The pipeline scans the result.
+RUN apk upgrade --no-cache || echo "Could not reach the package server: keeping the base image as it is"
 COPY nginx.conf /etc/nginx/templates/default.conf.template
 COPY --chmod=755 docker/16-backend-url.envsh /docker-entrypoint.d/
 COPY --from=build /src/dist /usr/share/nginx/html

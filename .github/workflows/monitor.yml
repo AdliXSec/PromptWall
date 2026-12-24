@@ -1,0 +1,51 @@
+# Uses the live site every 30 minutes. GitHub emails the owner when it fails.
+name: Live site
+
+on:
+  schedule:
+    - cron: "17,47 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  WEB_URL: https://promptwall.deployxa.online
+
+defaults:
+  run:
+    shell: bash # also stops when a command inside a pipe fails
+
+jobs:
+  check:
+    name: Web, API and certificate
+    if: github.repository == 'AdliXSec/PromptWall' # not in copies of this repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Web
+        id: web
+        run: |
+          get() { curl -fsS --retry 5 --retry-all-errors --retry-delay 10 --max-time 20 "$1"; }
+          page="$(get "$WEB_URL/")"
+          grep -q 'assets/index-' <<< "$page"
+          api="$(get "$WEB_URL/config.js" | sed -nE 's/.*"(https:[^"]+)".*/\1/p')"
+          [ -n "$api" ]
+          echo "api=$api" >> "$GITHUB_OUTPUT"
+      - name: API
+        env:
+          API: ${{ steps.web.outputs.api }}
+          EXPECT_INTENT: 1
+        run: bash backend/deploy/smoke.sh "$API"
+      - name: Certificates are valid for two more weeks
+        env:
+          API: ${{ steps.web.outputs.api }}
+        run: |
+          for url in "$WEB_URL" "$API"; do
+            host="${url#https://}"
+            openssl s_client -connect "$host:443" -servername "$host" < /dev/null 2>/dev/null |
+              openssl x509 -noout -enddate -checkend $((14 * 24 * 3600)) || { echo "::error::$host"; exit 1; }
+          done

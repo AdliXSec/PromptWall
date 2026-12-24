@@ -12,5 +12,8 @@
 	reverse_proxy backend:8000 {
 		# Streamed answers and the live feed must not wait in a buffer.
 		flush_interval -1
+		# An update restarts the backend for a few seconds: let requests wait instead of failing.
+		lb_try_duration 60s
+		lb_try_interval 500ms
 	}
 }
