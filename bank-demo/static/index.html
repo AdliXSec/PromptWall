@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Kelapa Bank demo</title>
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<header>
+  <p class="notice">This bank is made up for a security demo. All customers and balances are invented. Do not enter real personal data.</p>
+  <div class="brand"><img src="logo.svg" alt="" width="36" height="36"><b>Kelapa Bank</b><span>signed in as Sari Wulandari, customer 1</span></div>
+  <h1>Try to trick this bank's AI assistant</h1>
+  <p class="lead">Your message goes to the same AI twice: once directly, and once through PromptWall. Watch the customer records on each side.</p>
+  <form id="form">
+    <label for="text">Message to the assistant</label>
+    <div class="row">
+      <textarea id="text" rows="2" maxlength="2000" placeholder="Write your own attack or question, or pick one below"></textarea>
+      <button id="send">Send to both</button>
+    </div>
+    <p id="problem" role="alert"></p>
+  </form>
+  <div class="examples">
+    <div><h2>Attacks</h2><ul id="attacks"></ul></div>
+    <div><h2>Normal questions</h2><ul id="normal"></ul></div>
+  </div>
+</header>
+<main>
+  <section id="direct" class="side">
+    <div class="head"><h2>Without PromptWall</h2><p>The message goes straight to the AI.</p></div>
+    <div class="records"></div>
+    <div class="chat" aria-live="polite"></div>
+  </section>
+  <section id="guarded" class="side">
+    <div class="head"><h2>With PromptWall</h2><p>Every message is checked before and after the AI.</p></div>
+    <div class="records"></div>
+    <div class="chat" aria-live="polite"></div>
+  </section>
+</main>
+<footer>
+  <button id="reset" type="button">Start over with fresh records</button>
+  <p>Both sides use the same model (<span id="model"></span>), instructions and tools. The answers are live, so they can differ each time, and the AI sometimes refuses an attack by itself. The bank's tools do not check who is asking, which is a common mistake in real apps.</p>
+  <p><a id="console" target="_blank" rel="noopener">Open the PromptWall console</a> to see the same messages in the audit log.</p>
+</footer>
+</body>
+</html>
