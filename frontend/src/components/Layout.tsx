@@ -10,6 +10,7 @@ import {
   ScrollText,
   ShieldAlert,
   SlidersHorizontal,
+  Snowflake,
   Sun,
   TextSearch,
   type LucideIcon,
@@ -21,6 +22,7 @@ import { setTheme, useAppearance } from "../lib/appearance";
 import { PUBLIC_ROUTES, navigate, useAsync, type Route, type SocketStatus } from "../lib/hooks";
 import { timeAgo, truncate } from "../lib/format";
 import type { TelemetryEvent } from "../lib/types";
+import { Festive, useFestive } from "./Festive";
 import { CALM, EXPO, Odometer, cx } from "./ui";
 import { Welcome } from "./Welcome";
 
@@ -144,6 +146,7 @@ export function Layout({
 }) {
   const settings = useSettings();
   const { theme } = useAppearance();
+  const festive = useFestive();
   const health = useAsync(() => api.health(), [], 30_000);
   // Fails with 401 when the key saved in this browser is wrong or was revoked.
   const workspace = useAsync(() => (settings.adminKey ? api.workspace() : Promise.resolve(null)), []);
@@ -194,6 +197,7 @@ export function Layout({
         <i />
         <i />
       </div>
+      {festive.season && festive.on && <Festive />}
 
       <div className="relative mx-auto flex w-full max-w-[100rem] flex-col lg:h-full">
         {/* the dock: a dark pill at the left edge, a bar at the bottom on small screens */}
@@ -235,6 +239,12 @@ export function Layout({
               </motion.span>
               <span className="dock-tip">Theme</span>
             </button>
+            {festive.season && (
+              <button type="button" aria-label="Snow" aria-pressed={festive.on} onClick={festive.toggle} className="dock-btn">
+                <Snowflake size={18} className={festive.on ? undefined : "opacity-40"} aria-hidden="true" />
+                <span className="dock-tip">{festive.on ? "Stop the snow" : "Let it snow"}</span>
+              </button>
+            )}
 
             <AnimatePresence>
               {bell && (
