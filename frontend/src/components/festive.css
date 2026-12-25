@@ -1,0 +1,91 @@
+/* Only `translate` and `transform` are animated, so the browser never lays out or repaints the page. */
+.festive {
+  position: fixed;
+  inset: 0;
+  z-index: 30; /* above the cards, below the dock and dialogs */
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.flake {
+  position: absolute;
+  top: -12px;
+  border-radius: 50%;
+  background: #a9bfd0; /* white snow cannot be seen on the light theme */
+  animation:
+    flake-fall var(--fall) linear var(--start) infinite,
+    flake-sway var(--sway) ease-in-out var(--start) infinite alternate;
+}
+:root[data-theme="dark"] .flake {
+  background: #fff;
+}
+
+@media (max-width: 767px) {
+  .flake:nth-of-type(even) {
+    display: none;
+  }
+}
+
+/* One pass takes 16 seconds of every 5 minutes; the rest of the time Santa waits outside the page. */
+.santa-flight {
+  --santa-width: clamp(250px, 30vw, 440px);
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--santa-width);
+  translate: calc(-1 * var(--santa-width) - 20px) 30vh;
+  animation: santa-flight 300s linear 1.5s infinite;
+}
+.santa {
+  display: block;
+  width: 100%;
+  overflow: visible;
+  animation: santa-bob 1.7s ease-in-out infinite alternate;
+}
+.santa-leg {
+  transform-box: fill-box;
+  transform-origin: 50% 0;
+  animation: santa-gallop 0.36s ease-in-out infinite alternate;
+}
+.santa-leg-late {
+  animation-delay: -0.36s;
+}
+.santa-wave {
+  transform-origin: 85px 51px;
+  animation: santa-wave 0.5s ease-in-out infinite alternate;
+}
+.santa-nose {
+  animation: santa-nose 0.8s ease-in-out infinite alternate;
+}
+
+@keyframes flake-fall {
+  to { translate: 0 calc(100vh + 24px); }
+}
+@keyframes flake-sway {
+  from { transform: translateX(calc(-1 * var(--drift))); }
+  to { transform: translateX(var(--drift)); }
+}
+@keyframes santa-flight {
+  5.33%, 100% { translate: calc(100vw + 20px) 8vh; }
+}
+@keyframes santa-bob {
+  from { transform: translateY(-6px) rotate(-5deg); }
+  to { transform: translateY(8px) rotate(-2deg); }
+}
+@keyframes santa-gallop {
+  from { transform: rotate(-14deg); }
+  to { transform: rotate(18deg); }
+}
+@keyframes santa-wave {
+  from { transform: rotate(-16deg); }
+  to { transform: rotate(12deg); }
+}
+@keyframes santa-nose {
+  to { opacity: 0.75; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .festive {
+    display: none;
+  }
+}
